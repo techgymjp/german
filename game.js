@@ -17,7 +17,7 @@
     beer:    { price: 6,  carry: 8 },         // 1杯ごと
     potato:  { price: 8,  carry: 3 },         // 1皿ごと（ジャーマンポテト）
     sausage: { price: 10, carry: 3 },         // 1皿ごと（ソーセージ盛り）
-    check:   { price: 0,  carry: Infinity },  // 人：会計＋片付け
+    check:   { price: 0,  carry: 4 },         // 人：会計＋片付け（1回の出動で4卓分の仕事をしたらバーに戻る）
   };
   const STAFF_SPEED = 160;      // px/s
   const CUST_SPEED = 120;
@@ -41,6 +41,8 @@
   const SPAWN_MIN = 7.5, SPAWN_MAX = 11.5; // 秒：人気100%のときの来店間隔（席の回転とほぼ釣り合う）
   // 人気：裁きが上手いほど上がり、客がどんどん来て行列ができる。下手だと客足が遠のく
   const POP_MIN = 0.5, POP_MAX = 1.8;
+  // 店員の疲れ：出ている間は減り、バーで休むと回復。疲れるほど歩くのも注ぐのも遅くなる（連打すると全員へとへと）
+  const STAMINA = { drainPerSec: 0.012, perTrip: 0.05, restPerSec: 0.1, minSpeed: 0.6 };
   const POP = { paid: 0.04, fastTip: 0.08, angry: -0.1, dine: -0.15, queueGiveUp: -0.05 };
 
   const SHIRTS = ['#e9573f', '#3bafda', '#8cc152', '#f6bb42', '#967adc', '#d770ad', '#37bc9b', '#ffffff', '#434a54'];
@@ -149,6 +151,7 @@
       customers: [], queue: [], staff: [], effects: [],
       groupsCome: 0, trend: 'sausage', dayKey: '', plan: null, nextGroup: 0, trendIdx: 0, pop: 1, clock: 0,
       stats: { served: 0, angry: 0, paid: 0, dine: 0, waste: 0, passed: 0, why: { thirst: 0, queue: 0, dine: 0 } }, flash: 0,
+      stamina: Array(MAX_STAFF).fill(1),
     };
   }
 
@@ -565,6 +568,7 @@
     floatText(c.x, c.y, t('enough'), '#cfe8ff', 13, 3.6);
   }
   let lastSlam = -9;
+  const vigor = (s) => STAMINA.minSpeed + (1 - STAMINA.minSpeed) * S.stamina[s.slot];
   function addPop(d) { S.pop = Math.max(POP_MIN, Math.min(POP_MAX, S.pop + d)); }
   // 怒って帰るときの演出：音＋画面のふちを赤く光らせる＋スマホを振動
   function angryFx() {
@@ -609,6 +613,8 @@
       const good = plate.item === S.trend;
       const b = good ? BITE_GOOD : BITE_MEH;
       plate.bites--; plate.lastBite = S.time;
+      const bite = ITEMS[plate.item].price / plate.max;
+      tb.bill += bite; c.spent += bite;
       c.pace = Math.min(PACE_MAX, c.pace + b.pace);
       c.maxBeers += b.beers;
       if (!plate.reacted || c.rng() < 0.25) {
@@ -623,8 +629,11 @@
   function dispatch(item) {
     if (!S.running || S.paused) return;
     if (S.staff.length >= MAX_STAFF) { toast(t('allOut')); return; }
+    // 休めている（元気な）店員から出発する
     const busy = new Set(S.staff.map((s) => s.slot));
-    let slot = 0; while (busy.has(slot)) slot++;
+    let slot = -1;
+    for (let i = 0; i < MAX_STAFF; i++) if (!busy.has(i) && (slot < 0 || S.stamina[i] > S.stamina[slot])) slot = i;
+    S.stamina[slot] = Math.max(0, S.stamina[slot] - STAMINA.perTrip);
     const home = STAFF_HOME[slot];
     S.staff.push({
       slot, item, count: ITEMS[item].carry, x: home.x, y: home.y, home, path: [], moving: false,
@@ -720,8 +729,10 @@
   function deliver(s, tb) {
     let n = 0;
     if (s.item === 'check') {
-      if (s.job === 'check' && tb.wantsCheck) { collectCheck(tb); return 2; }
-      return clearTable(tb);
+      if (s.job === 'check' && tb.wantsCheck) { collectCheck(tb); s.count--; return 2; }
+      const n = clearTable(tb);
+      if (n) s.count--;
+      return n;
     }
     if (s.item === 'beer') {
       // まずジョッキが空の客に手渡し、残りはテーブルに置いておく
@@ -734,7 +745,7 @@
       if (n) floatText(tb.x, tb.y, '🍺 Prost!', '#fff6c2', 15, 3.2);
     } else if (canPlaceFood(tb)) {
       tb.plates.push({ id: plateSeq++, item: s.item, bites: PLATE_BITES, max: PLATE_BITES, lastBite: S.time, reacted: false });
-      addBill(tb, ITEMS[s.item].price);
+      // 料理の代金は置いた時ではなく、食べた分だけ伝票に載る（流行らない料理を出しても儲からない）
       s.count--; n = 1; S.stats.served++;
     }
     if (n) {
@@ -747,7 +758,7 @@
     switch (s.state) {
       // カウンターにビールを注ぐ／料理を出す → 取って出発
       case 'prep': {
-        s.prep -= dt;
+        s.prep -= dt * vigor(s);
         const p = 1 - Math.max(0, s.prep) / s.prepMax;
         const shown = Math.min(s.count, Math.ceil(p / 0.85 * s.count));
         if (shown > s.shown) { s.shown = shown; Sound.counter(s.item); }
@@ -769,7 +780,7 @@
       case 'roam':
         s.idle += dt;
         if (findTarget(s)) { s.path = []; s.state = 'seek'; break; }
-        if (stepPath(s, dt, STAFF_SPEED)) s.state = 'seek';
+        if (stepPath(s, dt, STAFF_SPEED * vigor(s))) s.state = 'seek';
         break;
       case 'go': {
         const tb = s.target;
@@ -777,7 +788,7 @@
         if (invalid) { release(s); s.state = 'seek'; break; }
         // 片付けに向かう途中で会計待ちが出たら、そちらを優先
         if (s.job === 'clear' && TABLES.some((x) => x.wantsCheck && !x.checkBy)) { release(s); s.state = 'seek'; break; }
-        if (stepPath(s, dt, STAFF_SPEED)) {
+        if (stepPath(s, dt, STAFF_SPEED * vigor(s))) {
           const n = deliver(s, tb);
           release(s);
           s.state = 'serve'; s.timer = SERVE_TIME * Math.max(1, Math.min(n, 4));
@@ -790,7 +801,7 @@
         break;
       case 'return':
         if (s.count > 0 && findTarget(s)) { s.state = 'seek'; s.idle = 0; break; }
-        if (stepPath(s, dt, STAFF_SPEED)) {
+        if (stepPath(s, dt, STAFF_SPEED * vigor(s))) {
           s.state = 'gone';
           // 配りきれずに持ち帰った分はロス
           if (s.item !== 'check' && s.count > 0) addWaste(s.count * WASTE[s.item], s.x, s.y);
@@ -802,6 +813,7 @@
     if (!tb.group || !tb.wantsCheck) return;
     const tipRate = Math.max(0, tb.checkPat / tb.checkMax);
     const tip = Math.round(tb.bill * 0.25 * tipRate);
+    tb.bill = Math.round(tb.bill);
     const total = tb.bill + tip;
     const guests = tb.seats.filter((seat) => seat.cust).length;
     S.sales += total; S.guests += guests; S.stats.paid++;
@@ -911,7 +923,7 @@
         if (tb.checkPat <= 0) {
           S.stats.angry += seated.length; S.stats.dine++; S.stats.why.dine += seated.length;
           addPop(POP.dine);
-          floatText(tb.x, tb.y, t('dineDash', { n: tb.bill }), '#ff5040', 24, 3.6, true);
+          floatText(tb.x, tb.y, t('dineDash', { n: Math.round(tb.bill) }), '#ff5040', 24, 3.6, true);
           angryFx();
           if (tb.checkBy) release(tb.checkBy);
           seated.forEach((c, i) => { c.angry = true; leave(c, i); });
@@ -921,6 +933,12 @@
     }
     // スタッフ
     for (const s of S.staff) updateStaff(s, dt);
+    // 疲れ：出ている店員は減り、バーで休んでいる店員は回復
+    for (let i = 0; i < MAX_STAFF; i++) {
+      const s = S.staff.find((x) => x.slot === i);
+      const d = !s ? STAMINA.restPerSec : s.moving ? -STAMINA.drainPerSec : 0; // 歩いている間だけ疲れる
+      S.stamina[i] = Math.max(0, Math.min(1, S.stamina[i] + d * dt));
+    }
     S.staff = S.staff.filter((s) => s.state !== 'gone');
     // 演出
     for (const e of S.effects) e.life -= dt;
@@ -931,7 +949,7 @@
   function closeShop() {
     S.running = false;
     BGM.stop();
-    const unpaid = TABLES.reduce((a, tb) => a + (tb.group ? tb.bill : 0), 0);
+    const unpaid = Math.round(TABLES.reduce((a, tb) => a + (tb.group ? tb.bill : 0), 0));
     const best = loadBest();
     const day = loadBest(S.dayKey);
     const res = {
@@ -1020,7 +1038,12 @@
     $('hud-pop').parentElement.classList.toggle('hot', pop >= 130);
     $('hud-pop').parentElement.classList.toggle('cold', pop <= 80);
     const free = MAX_STAFF - S.staff.length;
-    $('hud-staff').textContent = '●'.repeat(free) + '○'.repeat(MAX_STAFF - free);
+    // 店員ごとの状態：出動中は○、待機中は疲れ具合で色分け（緑＝元気／黄／赤＝へとへと）
+    $('hud-staff').innerHTML = Array.from({ length: MAX_STAFF }, (_, i) => {
+      if (S.staff.some((x) => x.slot === i)) return '<i class="st out">○</i>';
+      const v = S.stamina ? S.stamina[i] : 1;
+      return `<i class="st ${v > 0.6 ? 'ok' : v > 0.3 ? 'mid' : 'low'}">●</i>`;
+    }).join('');
     document.querySelectorAll('.act').forEach((b) => { b.disabled = free <= 0 || !S.running; });
   }
 
@@ -1046,7 +1069,7 @@
         let tray = null;
         if (s.item === 'check') tray = s.job === 'check' ? { item: 'check', count: 1 } : null;
         else if (s.count > 0 && s.state !== 'prep') tray = { item: s.item, count: s.count };
-        Scene3D.syncPerson(s, STAFF_LOOKS[i], { tray, mood: 'happy', faceCounter: s.state === 'prep' }, S.time);
+        Scene3D.syncPerson(s, STAFF_LOOKS[i], { tray, mood: 'happy', faceCounter: s.state === 'prep', navy: s.item === 'check' }, S.time);
       } else {
         const h = STAFF_HOME[i];
         const idle = idleStaff[i] || (idleStaff[i] = { x: h.x, y: h.y, moving: false, bob: i });
@@ -1092,12 +1115,19 @@
         octx.strokeStyle = tb.checkBy ? '#2a7fd4' : '#3a9a3a'; octx.lineWidth = 3; octx.stroke();
         emoji('💶', -20, -1, 20);
         octx.fillStyle = '#333'; octx.font = 'bold 15px sans-serif'; octx.textAlign = 'center'; octx.textBaseline = 'middle';
-        octx.fillText(`${tb.bill}€`, 14, 0);
+        octx.fillText(`${Math.round(tb.bill)}€`, 14, 0);
         octx.restore();
       } else if (clearables(tb) && (freeSpace(tb) < 3 || tb.plates.some(isStale))) {
         const p = P(tb.x + 70, tb.y, 2.4);
         emoji('🧹', p.x, p.y, 16 * k);
       }
+    }
+    // 疲れている店員に💦
+    for (let i = 0; i < MAX_STAFF; i++) {
+      if (S.stamina[i] > 0.4) continue;
+      const s = S.staff.find((x) => x.slot === i) || { x: STAFF_HOME[i].x, y: STAFF_HOME[i].y };
+      const p = P(s.x, s.y, 4.0);
+      emoji('💦', p.x + 20 * k, p.y - 6 * k + Math.sin(S.time * 8 + i) * 2, (S.stamina[i] < 0.2 ? 18 : 14) * k);
     }
     // スタッフの持ち数
     for (const s of S.staff) {

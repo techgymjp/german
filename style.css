@@ -38,6 +38,8 @@ body.game-page { overscroll-behavior: none; height: 100dvh; overflow: hidden; }
 .stat { white-space: nowrap; }
 .stat b { color: var(--gold); font-size: 17px; }
 .staff span { letter-spacing: 2px; }
+.staff i { font-style: normal; }
+.staff i.ok { color: #7bd96b; } .staff i.mid { color: #f4c13f; } .staff i.low { color: #ff6b5b; } .staff i.out { color: var(--muted); }
 .pop.hot b { color: #ff7a3a; }
 .pop.cold b { color: #8fb4d8; }
 .timer.hurry b { color: #ff6b5b; animation: blink 1s steps(2) infinite; }
