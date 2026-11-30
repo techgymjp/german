@@ -27,6 +27,7 @@
   const QUEUE_PATIENCE = 35;    // 秒：入口で席を待てる時間
   const ROAM_IDLE = 3;          // 秒：届け先がないときに店内を回ってから戻るまで
   const SERVE_TIME = 0.3;       // 秒：1つ置く時間
+  const WASTE = { beer: 2, potato: 4, sausage: 4 }; // €：持ち帰り・食べ残しのロス（無駄に出すと損）
   const PREP_TIME = { beer: 1.4, potato: 0.9, sausage: 0.9 }; // 秒：カウンターに出してから持っていくまで
   const PACE_DECAY = 0.8;       // 1杯飲むごとにペースが落ちる
   const PACE_DONE = 0.45;       // これを下回ると「もう頼まない」
@@ -141,7 +142,7 @@
       time: 0, paused: false, running: false,
       customers: [], queue: [], staff: [], effects: [],
       spawnTimer: 0, groupsCome: 0, trend: 'sausage', trendTimer: 0,
-      stats: { served: 0, angry: 0, paid: 0, dine: 0 },
+      stats: { served: 0, angry: 0, paid: 0, dine: 0, waste: 0 },
     };
   }
 
@@ -604,10 +605,19 @@
     s.state = 'return';
     s.path = L.route(s, s.home);
   }
+  // ロス（売上から差し引く）
+  function addWaste(amount, x, y) {
+    if (amount <= 0) return;
+    S.sales -= amount; S.stats.waste += amount;
+    floatText(x, y, t('waste', { n: amount }), '#ff9f8a', 15, 3.4);
+  }
+  // 食べかけのまま下げる皿はロス
+  const leftoverLoss = (plates) => plates.filter((p) => p.bites > 0).reduce((a, p) => a + WASTE[p.item], 0);
   function clearTable(tb) {
     const stale = tb.plates.filter(isStale);
     const n = tb.emptyMugs + stale.length;
     if (!n) return 0;
+    addWaste(leftoverLoss(stale), tb.x + 40, tb.y);
     tb.plates = tb.plates.filter((p) => !isStale(p));
     tb.emptyMugs = 0;
     floatText(tb.x, tb.y, `🧹 ×${n}`, '#e8f4ff', 15, 2.8);
@@ -687,7 +697,11 @@
         break;
       case 'return':
         if (s.count > 0 && findTarget(s)) { s.state = 'seek'; s.idle = 0; break; }
-        if (stepPath(s, dt, STAFF_SPEED)) s.state = 'gone';
+        if (stepPath(s, dt, STAFF_SPEED)) {
+          s.state = 'gone';
+          // 配りきれずに持ち帰った分はロス
+          if (s.item !== 'check' && s.count > 0) addWaste(s.count * WASTE[s.item], s.x, s.y);
+        }
         break;
     }
   }
@@ -703,6 +717,7 @@
     let order = 0;
     tb.seats.forEach((seat) => { if (seat.cust) leave(seat.cust, order++); });
     freeTable(tb);
+    addWaste(leftoverLoss(tb.plates), tb.x + 40, tb.y);
     clearDishes(tb); // 会計のついでにテーブルを片付ける
   }
 
