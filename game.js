@@ -28,7 +28,6 @@
   const ROAM_IDLE = 3;          // 秒：届け先がないときに店内を回ってから戻るまで
   const SERVE_TIME = 0.3;       // 秒：1つ置く時間
   const PACE_DECAY = 0.8;       // 1杯飲むごとにペースが落ちる
-  const PACE_SLOW = 0.6;        // これを下回ると🐢（食べ物が欲しい頃合い）
   const PACE_DONE = 0.45;       // これを下回ると「もう頼まない」
   const PACE_MAX = 1.15;
   const PLATE_BITES = 5;        // 1皿を何口で食べきるか
@@ -850,21 +849,7 @@
     if (!has3D) return;
     const k = Math.max(0.75, Math.min(1.3, w / 900)); // 表示サイズに合わせた文字の大きさ
     const P = (x, y, hh) => Scene3D.project(x, y, hh);
-    // 客の状態
-    for (const c of S.customers) {
-      const seated = c.state === 'seated' || c.state === 'done';
-      const p = P(c.x, c.y, seated ? 3.35 : 4.1);
-      if (c.state === 'seated' && !c.hasBeer) {
-        bar(p.x - 18 * k, p.y - 4 * k, 36 * k, 6 * k, c.thirst / c.thirstMax);
-        emoji(c.thirst / c.thirstMax < 0.3 ? '💢' : '🍺', p.x + 27 * k, p.y - 1, 14 * k);
-      } else if (c.state === 'seated' && c.pace < PACE_SLOW) {
-        emoji('🐢', p.x, p.y - 2 * k, 16 * k);
-      } else if (c.state === 'done') {
-        emoji('🙆', p.x, p.y - 2 * k, 16 * k);
-      } else if (c.state === 'queue' && c === c.group.members[0] && c.group.queuePat < c.group.queueMax) {
-        bar(p.x - 18 * k, p.y, 36 * k, 5 * k, c.group.queuePat / c.group.queueMax);
-      }
-    }
+    // 客の頭上にはオーダーもゲージも出さない（様子は3Dの表情・ジョッキで読み取る）
     // テーブル：会計待ち・片付けが必要
     for (const tb of TABLES) {
       if (tb.wantsCheck) {
@@ -877,7 +862,6 @@
         octx.fillStyle = '#333'; octx.font = 'bold 15px sans-serif'; octx.textAlign = 'center'; octx.textBaseline = 'middle';
         octx.fillText(`${tb.bill}€`, 14, 0);
         octx.restore();
-        bar(p.x - 34 * k, p.y + 22 * k, 68 * k, 6 * k, tb.checkPat / tb.checkMax);
       } else if (clearables(tb) && (freeSpace(tb) < 3 || tb.plates.some((pl) => pl.bites <= 0))) {
         const p = P(tb.x + 70, tb.y, 2.4);
         emoji('🧹', p.x, p.y, 16 * k);
