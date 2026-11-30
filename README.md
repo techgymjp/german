@@ -28,11 +28,36 @@
 - 閉店10秒前からカウントダウン。結果画面からシェア／Xにポストできます。
 - スマホは縦持ち・横持ちどちらにも対応。P キーで一時停止。
 
+## Android アプリ
+
+- パッケージ名：`jp.techgym.german`（縦画面固定）
+- 動作確認用 APK（デバッグ署名・テスト広告。Google Play 版ではありません）
+  - リリース画面：https://github.com/techgymjp/german/releases/tag/android-latest
+  - APK を直接ダウンロード：https://github.com/techgymjp/german/releases/latest/download/oktoberfest.apk
+  - スマホで読み取る QR コード（リリース画面）：
+
+    ![リリース画面の QR コード](docs/apk-qr.png)
+
+- 構成は techgymjp/jet-fighter の `docs/ANDROID_PORTING.md` と同じ（Capacitor 8 ＋ AdMob）
+  - `npm run build`：Web 版（GitHub Pages）用に `www/` を作る
+  - `npm run build:app`：アプリ用。Web 版だけの部分（`// web-only:start` … `// web-only:end`、`<!-- web-only -->` … `<!-- /web-only -->`）を取り除く
+  - `npm run android:sync`：アプリ用にビルドして Android プロジェクトへコピー
+  - GitHub Actions（`.github/workflows/android.yml`）が APK を作り、既定ブランチのビルドを Release `android-latest` に載せる。GitHub Secrets（4 つ）があれば Google Play 用の署名付き AAB も作る
+- 広告（`ads.js`）
+  - バナー：タイトル・遊び方・一時停止・結果の画面だけ（画面の下中央）
+  - 全画面広告：開店・もう一度営業する・タイトルへ（一時停止・結果・遊び方から）・一時停止からの再開のたびに
+  - リワード広告：食い逃げされたときに「広告を見て呼び止める」（1 営業 3 回まで。最後まで見るとそのテーブルが会計して帰る）
+  - 本番の AdMob アプリ ID・広告ユニット ID が届くまでは、テスト用 ID を使う（本番の ID が空の種類は本番ビルドで出さない）
+
 ## 技術メモ
 
 - ビルド不要。`index.html` をブラウザで開くか、GitHub Pages で公開。
 - 3D描画は [Three.js](https://threejs.org/) r149（`vendor/three.min.js`、MITライセンス）。
 - BGM・効果音は Web Audio API でその場で生成（音声ファイルなし、オリジナル曲）。
+
+## ライセンス
+
+著作権はテックジム株式会社に帰属します（All rights reserved）。許可なく複製・改変・再配布すること、Web サイトやアプリとして公開・販売すること、名前・アイコン・画像を使うことを禁止します。テックジムの受講生が学習目的で複製・改変することは許可します（アプリストアでの公開・広告・販売などの商用利用は不可）。詳しくは [LICENSE](LICENSE) を参照してください。同梱の three.js は MIT ライセンスです。
 
 ## ファイル構成
 
@@ -43,3 +68,6 @@
 - `howto.html` — 遊び方ページ
 - `potato.svg` / `sausage.svg` — ボタン用アイコン
 - `vendor/three.min.js` — Three.js
+- `ads.js` / `ads-config.js` / `build-info.js` — 広告・広告モード・バージョン表示（アプリ用）
+- `android/` / `capacitor.config.json` / `package.json` / `scripts/build-web.js` — Android アプリ
+- `assets/` — アプリのアイコン・起動画面の元画像

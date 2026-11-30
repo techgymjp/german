@@ -216,3 +216,39 @@ body.game-page { overscroll-behavior: none; height: 100dvh; overflow: hidden; }
   .share-row { margin-top: 8px; } .share-row .share, .share-row .share-x { padding: 8px 10px; font-size: 14px; }
   .card .day-badge { font-size: 12px; padding: 2px 10px; }
 }
+
+/* ===== アプリ用（Android）：一時停止メニュー・食い逃げの呼び止め・バナーの余白 ===== */
+:root { --banner-h: 0px; }
+#overlay { padding-bottom: calc(16px + var(--banner-h)); }
+.howto-page #app { padding-bottom: calc(20px + var(--banner-h)); }
+.card button.secondary {
+  display: block; width: 100%; margin: 10px 0 4px; background: #efe0c2; color: #3a2414; border: 0; border-radius: 30px;
+  padding: 11px 20px; font-size: 15px; font-weight: bold; cursor: pointer; touch-action: manipulation;
+}
+.card .legal { font-size: 12px; color: #8a6a48; margin-top: 10px; }
+.card .legal a { color: #8a6a48; }
+#pauseMenu {
+  position: absolute; inset: 0; z-index: 5; display: flex; align-items: center; justify-content: center;
+  background: rgba(20, 10, 4, .55); border-radius: 10px; padding: 16px 16px calc(16px + var(--banner-h));
+}
+#pauseMenu[hidden] { display: none; }
+.pause-card {
+  background: #fdf3df; color: #3a2414; border-radius: 16px; padding: 18px 20px; width: min(320px, 100%); text-align: center;
+  box-shadow: 0 10px 30px rgba(0,0,0,.4);
+}
+.pause-card h2 { margin: 0 0 8px; font-size: 22px; }
+.pause-card button { display: block; width: 100%; border: 0; border-radius: 30px; font-weight: bold; cursor: pointer; touch-action: manipulation; }
+.pause-card .primary { margin-top: 10px; background: var(--red); color: #fff; padding: 13px; font-size: 18px; box-shadow: 0 4px 0 #8f2a20; }
+.pause-card .secondary { margin-top: 10px; background: #efe0c2; color: #3a2414; padding: 11px; font-size: 15px; }
+#rescue {
+  position: absolute; left: 50%; top: 10px; transform: translateX(-50%); z-index: 4; width: min(360px, calc(100% - 20px));
+  background: rgba(253, 243, 223, .97); color: #3a2414; border-radius: 14px; padding: 10px 12px; text-align: center;
+  box-shadow: 0 6px 20px rgba(0,0,0,.45); border: 3px solid #b8202a;
+}
+#rescue[hidden] { display: none; }
+#rescue p { margin: 2px 0; font-size: 13px; }
+#rescue #rescue-title { font-weight: bold; font-size: 15px; color: #a3122a; }
+#rescue button { border: 0; border-radius: 24px; cursor: pointer; touch-action: manipulation; font-weight: bold; }
+#rescue-watch { display: block; width: 100%; margin: 6px 0 4px; background: #2a7fd4; color: #fff; padding: 10px; font-size: 15px; }
+#rescue-watch:disabled { background: #9db7d3; }
+#rescue-next { background: #efe0c2; color: #3a2414; padding: 6px 14px; font-size: 13px; margin-top: 2px; }

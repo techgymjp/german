@@ -1,0 +1,8 @@
+{
+  "appId": "jp.techgym.german",
+  "appName": "オクトーバーフェスト",
+  "webDir": "www",
+  "android": {
+    "backgroundColor": "#24160c"
+  }
+}

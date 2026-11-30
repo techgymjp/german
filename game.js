@@ -57,6 +57,13 @@
   const octx = ov.getContext('2d');
   const $ = (id) => document.getElementById(id);
   const t = (k, v) => I18N.t(k, v);
+  // Android アプリ（Capacitor）で動いているか。Web 版では Capacitor がないので、アプリ用の処理は何もしない
+  const NATIVE = !!(window.Capacitor && window.Capacitor.isNativePlatform && window.Capacitor.isNativePlatform());
+  const plugin = (name) => (NATIVE && window.Capacitor.Plugins ? window.Capacitor.Plugins[name] : null);
+  const ADS = window.Ads || {
+    available: false, canReward: false, showing: false, privacyOptionsRequired: false, initDone: Promise.resolve(),
+    showInterstitial: async () => {}, showRewarded: async () => 'unavailable', setBanner() {}, showPrivacyOptions: async () => {},
+  };
   const has3D = !!(window.THREE && Scene3D.init(cv));
 
   // ===== レイアウト（横長：PC・横持ち／縦長：スマホ縦持ち） =====
@@ -169,7 +176,7 @@
       timeLeft: GAME_TIME, sales: 0, guests: 0,
       time: 0, paused: false, running: false,
       customers: [], queue: [], staff: [], effects: [],
-      countdown: 0, closingT: 0, result: null,
+      countdown: 0, closingT: 0, result: null, rescued: 0, adPause: false,
       groupsCome: 0, trend: 'sausage', dayKey: '', plan: null, nextGroup: 0, trendIdx: 0, pop: 1, clock: 0,
       stats: { served: 0, angry: 0, paid: 0, dine: 0, waste: 0, passed: 0, why: { thirst: 0, queue: 0, dine: 0 } }, flash: 0,
       stamina: Array(MAX_STAFF).fill(1),
@@ -412,6 +419,12 @@
       [0, 0.9].forEach((d) => { this.tone(392, 2.2, 'sine', 0.22, d); this.tone(784, 1.6, 'sine', 0.08, d); this.tone(1176, 1.0, 'sine', 0.04, d); });
       [[349, 440, 523], [523, 659, 784]].forEach((ch, i) => ch.forEach((f) => this.tone(f, 0.9, 'square', 0.035, 1.8 + i * 0.35)));
     },
+  };
+
+  // 広告の表示中・裏に回ったときに音を止める（ads.js から呼ぶ）
+  window.AppAudio = {
+    suspend() { try { if (Sound.ac) Sound.ac.suspend(); } catch (_) { /* ignore */ } },
+    resume() { try { if (Sound.ac && !document.hidden) Sound.ac.resume(); } catch (_) { /* ignore */ } },
   };
 
   // ===== BGM：ブラスバンド風ポルカ（オリジナル曲・WebAudioで生成） =====
@@ -881,6 +894,95 @@
     clearDishes(tb); // 会計のついでにテーブルを片付ける
   }
 
+  // ===== 全画面広告（アプリのみ）：開店・もう一度・タイトルへ・一時停止からの再開のたびに出す =====
+  let adBusy = false;
+  async function withInterstitial(next) {
+    if (adBusy) return;
+    if (ADS.available) {
+      adBusy = true; updatePauseMenu(); updateBanner();
+      await ADS.showInterstitial(3000);
+      adBusy = false;
+    }
+    next();
+  }
+  let preparing = false;
+  function startFromButton() {
+    preparing = true; updateBanner();
+    Sound.prepare(); // 押した瞬間に音の準備（ブラウザの制限で、操作の中でないと音が出せないため）
+    const btn = $('ov-start') || $('ov-retry');
+    if (btn) { btn.disabled = true; btn.textContent = t('preparing'); }
+    withInterstitial(prepareAndStart);
+  }
+  function backToTitle() {
+    withInterstitial(() => {
+      closeRescue();
+      S.running = false; S.paused = false; S.closingT = 0;
+      BGM.stop();
+      if (has3D) Scene3D.setDim(false);
+      $('btn-pause').textContent = '⏸';
+      updatePauseMenu();
+      showTitle();
+    });
+  }
+
+  // ===== リワード広告のチート：食い逃げを呼び止める（アプリのみ・1営業3回まで） =====
+  // 食い逃げされたら、少し待ってから「広告を見て呼び止める」を出す。最後まで見ると、そのテーブルは会計して帰る
+  // （代金・客数・材料費ロス・人気を食い逃げの前に戻す）。数秒で自動的に消え、営業はそのまま続く
+  const RESCUE_MAX = 3, RESCUE_DELAY = 2.5, RESCUE_WAIT = 6;
+  const rescue = { pending: 0, active: false, busy: false, t: 0, info: null };
+  function offerRescue(info) {
+    if (!ADS.canReward || S.rescued >= RESCUE_MAX || rescue.active || rescue.pending > 0) return;
+    rescue.info = info; rescue.pending = RESCUE_DELAY;
+  }
+  function showRescue() {
+    Object.assign(rescue, { active: true, busy: false, t: RESCUE_WAIT, pending: 0 });
+    $('rescue-title').textContent = t('rescueTitle', { n: rescue.info.id, b: rescue.info.bill });
+    $('rescue-watch').disabled = false;
+    $('rescue-watch').textContent = t('rescueWatch');
+    $('rescue-note').textContent = t('rescueNote', { n: RESCUE_MAX - S.rescued });
+    $('rescue').hidden = false;
+  }
+  function closeRescue() {
+    rescue.active = false; rescue.pending = 0; rescue.busy = false;
+    $('rescue').hidden = true;
+  }
+  function updateRescue(dt) {
+    if (rescue.pending > 0) { rescue.pending -= dt; if (rescue.pending <= 0) showRescue(); return; }
+    if (!rescue.active || rescue.busy) return;
+    rescue.t -= dt;
+    $('rescue-next').textContent = t('rescueNext', { s: Math.max(0, Math.ceil(rescue.t)) });
+    if (rescue.t <= 0) closeRescue();
+  }
+  $('rescue-next').onclick = closeRescue;
+  $('rescue-watch').onclick = async () => {
+    if (!rescue.active || rescue.busy) return;
+    rescue.busy = true;
+    $('rescue-watch').disabled = true;
+    $('rescue-watch').textContent = t('rescueLoading');
+    S.paused = true; S.adPause = true; BGM.stop(); // 広告の間は営業を止める
+    const result = await ADS.showRewarded();
+    S.adPause = false;
+    if (S.running) { S.paused = false; BGM.start(); }
+    if (result === 'unavailable') {
+      $('rescue-note').textContent = t('rescueFail');
+      setTimeout(closeRescue, 2000);
+      return;
+    }
+    const info = rescue.info;
+    closeRescue();
+    if (result !== 'rewarded' || !S.running) return;
+    // 食い逃げをなかったことにして、代金を受け取る
+    S.sales += info.bill + info.waste; S.stats.waste -= info.waste;
+    S.guests += info.guests; S.stats.paid++;
+    S.stats.dine--; S.stats.angry -= info.guests; S.stats.why.dine -= info.guests;
+    addPop(-POP.dine);
+    S.rescued++;
+    const tb = TABLES.find((x) => x.id === info.id);
+    if (tb) floatText(tb.x, tb.y, t('rescued', { n: info.bill }), '#ffe066', 22, 3.6);
+    toast(t('rescuedToast', { n: info.id }));
+    Sound.register(info.bill);
+  };
+
   // ===== 開店前の準備（音と3D描画の準備を済ませてから開始） =====
   let warmed = false;
   async function prepareAndStart() {
@@ -893,12 +995,15 @@
       warmed = true;
     }
     startGame();
+    preparing = false;
   }
 
   // ===== 営業（3分間） =====
   function startGame() {
     applyLayout(true);
+    closeRescue();
     S = newState();
+    $('pauseMenu').hidden = true;
     TABLES.forEach((tb) => { freeTable(tb); clearDishes(tb); tb.preBill = 0; tb.clearBy = null; });
     S.running = true;
     S.dayKey = forcedDay || todayKey();
@@ -995,7 +1100,9 @@
         if (tb.checkPat <= 0) {
           S.stats.angry += seated.length; S.stats.dine++; S.stats.why.dine += seated.length;
           addPop(POP.dine);
-          addWaste(Math.round(tb.bill * DINE_COST), tb.x + 40, tb.y);
+          const lost = Math.round(tb.bill), cost = Math.round(tb.bill * DINE_COST);
+          addWaste(cost, tb.x + 40, tb.y);
+          offerRescue({ id: tb.id, bill: lost, waste: cost, guests: seated.length });
           floatText(tb.x, tb.y, t('dineDash', { n: Math.round(tb.bill) }), '#ff5040', 22, 3.6, true);
           toast(t('whyDine', { n: tb.id }));
           angryFx();
@@ -1030,12 +1137,13 @@
 
   function closeShop() {
     S.running = false;
+    closeRescue();
     BGM.stop();
     const unpaid = Math.round(TABLES.reduce((a, tb) => a + (tb.group ? tb.bill : 0), 0));
     const best = loadBest();
     const day = loadBest(S.dayKey);
     const res = {
-      guests: S.guests, sales: S.sales, stats: { ...S.stats }, unpaid, dayKey: S.dayKey,
+      guests: S.guests, sales: S.sales, stats: { ...S.stats }, unpaid, dayKey: S.dayKey, rescued: S.rescued,
       newSales: S.sales > day.sales && S.sales > 0, newGuests: S.guests > day.guests && S.guests > 0,
     };
     saveBest({ sales: Math.max(best.sales, S.sales), guests: Math.max(best.guests, S.guests) });
@@ -1075,29 +1183,43 @@
         <div><span>${t('resGuests')}</span><b>${r.guests}</b>${r.newGuests ? `<em>${t('newBest')}</em>` : ''}</div>
         <div><span>${t('resSales')}</span><b>${r.sales}€</b>${r.newSales ? `<em>${t('newBest')}</em>` : ''}</div>
       </div>
-      <p class="small">${t('resStats', r.stats)}<br>${t('resWhy', r.stats.why)}<br>${t('resUnpaid', { n: r.unpaid })}</p>
+      <p class="small">${t('resStats', r.stats)}<br>${t('resWhy', r.stats.why)}<br>${t('resUnpaid', { n: r.unpaid })}${r.rescued ? `<br>${t('resRescued', { n: r.rescued })}` : ''}</p>
       <p class="small">${t('todayBest', { g: loadBest(r.dayKey).guests, s: loadBest(r.dayKey).sales })} ／ ${t('best', { g: best.guests, s: best.sales })}</p>
       <p class="small">${t('sameDay')}</p>
       <div class="share-row">
         <button class="share" id="ov-share">📣 ${t('share')}</button>
-        <a class="share-x" id="ov-x" target="_blank" rel="noopener">𝕏 ${t('shareX')}</a>
+        ${xLinkHtml()}
       </div>
       <button class="primary" id="ov-retry">${t('retry')}</button>
-      <a class="secondary" href="howto.html">📖 ${t('howto')}</a>
+      <button class="secondary" id="ov-title">🏠 ${t('toTitle')}</button>
     </div>`, () => showResult(r));
     mountOverlaySwitch();
-    $('ov-retry').onclick = prepareAndStart;
-    // シェア：スマホは共有メニュー、PCは文面をコピー。Xへの投稿ボタンも
+    $('ov-retry').onclick = startFromButton;
+    $('ov-title').onclick = backToTitle;
+    // シェア：アプリは Android の共有メニュー、Web はスマホの共有メニューか文面のコピー
     const url = SHARE_URL;
-    const text = t('shareText', { d: fmtDay(r.dayKey), g: r.guests, s: r.sales });
-    $('ov-x').href = `https://x.com/intent/post?text=${encodeURIComponent(text + ' #OktoberfestGame')}&url=${encodeURIComponent(url)}`;
+    const text = t('shareText', { d: fmtDay(r.dayKey), g: r.guests, s: r.sales }) + (r.rescued ? t('shareRescued', { n: r.rescued }) : '');
+    // web-only:start
+    const xa = $('ov-x');
+    if (xa) xa.href = `https://x.com/intent/post?text=${encodeURIComponent(text + ' #OktoberfestGame')}&url=${encodeURIComponent(url)}`;
+    // web-only:end
     $('ov-share').onclick = async () => {
       try {
+        const nativeShare = plugin('Share');
+        if (nativeShare) { await nativeShare.share({ title: t('title'), text, url, dialogTitle: t('share') }); return; }
         if (navigator.share) { await navigator.share({ title: t('title'), text, url }); return; }
         await navigator.clipboard.writeText(`${text} ${url}`);
         toast(t('copied'));
       } catch (_) { /* キャンセル等 */ }
     };
+  }
+  // X に投稿するボタン（Web 版だけ。アプリでは共有メニューから X も選べる）
+  function xLinkHtml() {
+    let html = '';
+    // web-only:start
+    html = `<a class="share-x" id="ov-x" target="_blank" rel="noopener">𝕏 ${t('shareX')}</a>`;
+    // web-only:end
+    return html;
   }
   function showTitle() {
     const best = loadBest();
@@ -1114,9 +1236,11 @@
       ${best.guests || best.sales ? `<p class="small">${t('best', { g: best.guests, s: best.sales })}</p>` : ''}
       <p class="small">${t('sameDay')}</p>
       ${has3D ? '' : `<p class="small">⚠️ ${t('no3d')}</p>`}
+      <p class="legal">${window.APP_VERSION && window.APP_VERSION !== 'dev' ? `<span>${window.APP_VERSION}</span> ・ ` : ''}<a href="${t('privacyUrl')}" target="_blank" rel="noopener">${t('privacy')}</a>${ADS.privacyOptionsRequired ? ` ・ <a href="#" id="ov-adset">${t('adSettings')}</a>` : ''}</p>
     </div>`, showTitle);
     mountOverlaySwitch();
-    $('ov-start').onclick = prepareAndStart;
+    $('ov-start').onclick = startFromButton;
+    if ($('ov-adset')) $('ov-adset').onclick = (e) => { e.preventDefault(); ADS.showPrivacyOptions(); };
     if (!has3D) $('ov-start').disabled = true;
   }
   function mountOverlaySwitch() {
@@ -1311,7 +1435,8 @@
   let last = performance.now(), hudTimer = 0;
   function frame(now) {
     const dt = Math.min(0.05, (now - last) / 1000); last = now;
-    if (S.running && !S.paused) update(dt);
+    if (S.running && !S.paused) { update(dt); updateRescue(dt); }
+    updateBanner();
     if (S.closingT > 0) {
       S.closingT -= dt; S.time += dt;
       if (S.closingT <= 0) { if (has3D) Scene3D.setDim(false); showResult(S.result); }
@@ -1330,30 +1455,70 @@
     if (KEYMAP[e.key]) { dispatch(KEYMAP[e.key]); return; }
     if (e.key === 'p' || e.key === 'P') togglePause();
   });
-  function togglePause() {
-    if (!S.running) return;
-    S.paused = !S.paused;
-    $('btn-pause').textContent = S.paused ? '▶' : '⏸';
-    if (S.paused) BGM.stop(); else BGM.start();
+  // 一時停止：メニュー（再開／タイトルへ）を出す。再開とタイトルへは全画面広告のあと（アプリのみ）
+  function pauseGame() {
+    if (!S.running || S.paused) return;
+    S.paused = true;
+    $('btn-pause').textContent = '▶';
+    BGM.stop();
+    updatePauseMenu();
+  }
+  function resumeGame() {
+    if (!S.running || !S.paused || S.adPause) return;
+    withInterstitial(() => {
+      if (!S.running) return;
+      S.paused = false;
+      $('btn-pause').textContent = '⏸';
+      BGM.start();
+      updatePauseMenu();
+    });
+  }
+  function togglePause() { if (S.paused) resumeGame(); else pauseGame(); }
+  function updatePauseMenu() {
+    const show = S.running && S.paused && !S.adPause && !adBusy;
+    $('pauseMenu').hidden = !show;
   }
   $('btn-pause').onclick = togglePause;
+  $('pause-resume').onclick = resumeGame;
+  $('pause-title').onclick = backToTitle;
+  // Android の戻るボタン：プレイ中は一時停止（一時停止中なら再開）、タイトル・結果画面ではアプリを閉じる
+  if (plugin('App')) {
+    plugin('App').addListener('backButton', () => {
+      if (adBusy || ADS.showing) return;
+      if (!S.running) { if (S.closingT <= 0) plugin('App').exitApp(); }
+      else if (S.paused) resumeGame();
+      else pauseGame();
+    });
+  }
+  // バナー広告：タイトル・結果・一時停止の画面だけ（プレイ中・閉店の演出中は出さない）
+  function updateBanner() {
+    if (adBusy || preparing) { ADS.setBanner(false); return; } // 全画面広告の前後と開店準備中はバナーを出さない（ちらつき防止）
+    const overlayOpen = $('overlay').classList.contains('show');
+    ADS.setBanner(overlayOpen || (S.running && S.paused && !S.adPause));
+  }
+  ADS.initDone.then(() => { if (overlayView === showTitle) showTitle(); }); // 「広告の設定」が必要な地域ならタイトルに出す
   $('btn-sound').onclick = () => {
     Sound.on = !Sound.on;
     $('btn-sound').textContent = Sound.on ? '🔊' : '🔇';
     if (!Sound.on) BGM.stop(); else if (S.running && !S.paused) BGM.start();
   };
-  // バックグラウンドに回ったら一時停止
-  document.addEventListener('visibilitychange', () => { if (document.hidden && S.running && !S.paused) togglePause(); });
+  // 別のアプリに切り替えたら一時停止して音も止める（広告の表示中は広告側が音を止めている）
+  document.addEventListener('visibilitychange', () => {
+    if (document.hidden) { if (S.running && !S.paused) pauseGame(); window.AppAudio.suspend(); }
+    else if (!ADS.showing) window.AppAudio.resume();
+  });
   // 画面サイズ・向きの変化
   if (window.ResizeObserver) new ResizeObserver(() => resizeCanvases()).observe(cv);
   window.addEventListener('resize', () => { if (!S.running) applyLayout(); else resizeCanvases(); });
 
-  // テスト用フック
+  // web-only:start
+  // テスト用フック（Web 版だけ。アプリ用のビルドでは取り除く）
   window.__game = {
     get state() { return S; }, get TABLES() { return TABLES; }, get portrait() { return PORTRAIT; }, get spd() { return SPD; },
     dispatch, ITEMS, step: (dt) => update(dt),
     setDay: (k) => { forcedDay = k; }, buildDay, start: () => startGame(),
   };
+  // web-only:end
 
   S = newState();
   applyLayout(true);

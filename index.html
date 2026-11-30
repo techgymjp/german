@@ -32,6 +32,21 @@
     <canvas id="game"></canvas>
     <canvas id="hud2d"></canvas>
     <div id="toast"></div>
+    <!-- 一時停止メニュー -->
+    <div id="pauseMenu" hidden>
+      <div class="pause-card">
+        <h2>⏸ <span data-i18n="paused">一時停止中</span></h2>
+        <button type="button" class="primary" id="pause-resume">▶ <span data-i18n="resume">再開する</span></button>
+        <button type="button" class="secondary" id="pause-title">🏠 <span data-i18n="toTitle">タイトルへ</span></button>
+      </div>
+    </div>
+    <!-- 食い逃げを呼び止める（リワード広告。アプリのみ） -->
+    <div id="rescue" hidden>
+      <p id="rescue-title"></p>
+      <button type="button" id="rescue-watch"></button>
+      <p id="rescue-note"></p>
+      <button type="button" id="rescue-next"></button>
+    </div>
   </div>
 
   <nav id="actions">
@@ -44,7 +59,10 @@
 </div>
 <div id="overlay"></div>
 <script src="vendor/three.min.js"></script>
+<script src="ads-config.js"></script>
+<script src="build-info.js"></script>
 <script src="i18n.js"></script>
+<script src="ads.js"></script>
 <script src="scene3d.js"></script>
 <script src="game.js"></script>
 </body>

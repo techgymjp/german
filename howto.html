@@ -72,7 +72,9 @@
     </ul>
 
     <div class="tip">💡 コツ：ビールを切らさない／流行りの料理を見極める／会計待ちは最優先、ついでに片付け。</div>
+    <!-- web-only -->
     <p>キーボード：<b>1</b> ビール / <b>2</b> ジャーマンポテト / <b>3</b> ソーセージ / <b>4</b> 会計・片付け / <b>P</b> 一時停止</p>
+    <!-- /web-only -->
   </article>
 
   <!-- English -->
@@ -129,7 +131,9 @@
     </ul>
 
     <div class="tip">💡 Tips: never run out of beer · read which food is in demand · bills first, clearing on the way.</div>
+    <!-- web-only -->
     <p>Keys: <b>1</b> beer / <b>2</b> German potatoes / <b>3</b> sausages / <b>4</b> bill &amp; clear / <b>P</b> pause</p>
+    <!-- /web-only -->
   </article>
 
   <!-- Deutsch -->
@@ -186,11 +190,34 @@
     </ul>
 
     <div class="tip">💡 Tipps: Nie das Bier ausgehen lassen · erkennen, was gerade gefragt ist · Kassieren zuerst, Abräumen nebenbei.</div>
+    <!-- web-only -->
     <p>Tasten: <b>1</b> Bier / <b>2</b> Bratkartoffeln / <b>3</b> Würstl / <b>4</b> Kassieren &amp; Abräumen / <b>P</b> Pause</p>
+    <!-- /web-only -->
   </article>
 
   <div class="bottom"><a class="back" href="index.html">🍺 <span data-i18n="backToGame">ゲームに戻る</span></a></div>
 </div>
+<script src="ads-config.js"></script>
 <script src="i18n.js"></script>
+<script src="ads.js"></script>
+<script>
+  // アプリ（Android）のとき：遊び方画面の下にバナー、ゲームに戻るときは全画面広告。戻るボタンでもゲームに戻る
+  (function () {
+    var Ads = window.Ads;
+    if (!Ads || !Ads.available) return;
+    Ads.setBanner(true);
+    var going = false;
+    function backToGame(href) {
+      if (going) return;
+      going = true;
+      Ads.showInterstitial(3000).then(function () { location.href = href || 'index.html'; });
+    }
+    document.querySelectorAll('a.back').forEach(function (a) {
+      a.addEventListener('click', function (e) { e.preventDefault(); backToGame(a.getAttribute('href')); });
+    });
+    var App = window.Capacitor && window.Capacitor.Plugins && window.Capacitor.Plugins.App;
+    if (App) App.addListener('backButton', function () { backToGame('index.html'); });
+  })();
+</script>
 </body>
 </html>
