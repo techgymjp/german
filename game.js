@@ -198,6 +198,48 @@
     },
     send() { this.tone(523, 0.08); this.tone(784, 0.1, 'square', 0.05, 0.07); },
     serve() { this.tone(880, 0.07, 'triangle', 0.08); },
+    // ノイズ（木に当たる音・ジュージュー音の素材）
+    noise(dur, type, freq, vol, delay = 0, q = 1) {
+      if (!this.on) return;
+      try {
+        const ac = this.ctx(); if (!ac) return;
+        if (!this.nbuf) {
+          this.nbuf = ac.createBuffer(1, ac.sampleRate * 1.5, ac.sampleRate);
+          const d = this.nbuf.getChannelData(0);
+          for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
+        }
+        const t0 = ac.currentTime + delay;
+        const src = ac.createBufferSource(), f = ac.createBiquadFilter(), g = ac.createGain();
+        src.buffer = this.nbuf; f.type = type; f.frequency.value = freq; f.Q.value = q;
+        g.gain.setValueAtTime(vol, t0); g.gain.exponentialRampToValueAtTime(0.0001, t0 + dur);
+        src.connect(f).connect(g).connect(ac.destination);
+        src.start(t0, Math.random() * 0.5); src.stop(t0 + dur + 0.02);
+      } catch (_) { /* ignore */ }
+    },
+    // ジョッキを置く「ゴトン」＋ガラスの響き（置いた数だけ少しずつずらして鳴らす）
+    mugDown(n) {
+      for (let i = 0; i < Math.min(n, 6); i++) {
+        const d = i * 0.11 + Math.random() * 0.02;
+        this.tone(95 + Math.random() * 15, 0.12, 'sine', 0.22, d);         // 重いガラスが木に当たる低音
+        this.noise(0.06, 'lowpass', 900, 0.18, d);                          // 当たった瞬間の衝撃
+        this.tone(2350 + Math.random() * 120, 0.18, 'triangle', 0.025, d + 0.005); // ガラスの響き
+        this.tone(3520 + Math.random() * 160, 0.12, 'sine', 0.015, d + 0.005);
+      }
+    },
+    // 料理を置く音：ソーセージ＝木の板「コトッ」、ジャーマンポテト＝鉄鍋「ガチャ」＋ジュー
+    plateDown(item) {
+      if (item === 'potato') {
+        this.tone(180, 0.1, 'sine', 0.18);
+        this.tone(640, 0.16, 'square', 0.03); this.tone(1530, 0.22, 'triangle', 0.025);
+        this.noise(0.05, 'bandpass', 2500, 0.12, 0, 3);
+        this.noise(0.9, 'highpass', 4500, 0.05, 0.04);                     // ジュージュー
+      } else {
+        this.tone(210, 0.08, 'sine', 0.2);
+        this.noise(0.07, 'bandpass', 700, 0.22, 0, 2);                     // 木の板の「コトッ」
+        this.tone(430, 0.06, 'triangle', 0.05, 0.005);
+        this.noise(0.5, 'highpass', 5000, 0.025, 0.05);                    // 焼きたての小さなジュー
+      }
+    },
     clink() { this.tone(1760, 0.05, 'triangle', 0.05); this.tone(2093, 0.08, 'triangle', 0.04, 0.05); },
     coin() { this.tone(988, 0.08, 'square', 0.05); this.tone(1319, 0.15, 'square', 0.05, 0.08); },
     angry() { this.tone(180, 0.25, 'sawtooth', 0.06); },
@@ -549,7 +591,10 @@
       addBill(tb, ITEMS[s.item].price);
       s.count--; n = 1; S.stats.served++;
     }
-    if (n) Sound.serve();
+    if (n) {
+      if (s.item === 'beer') Sound.mugDown(n);
+      else Sound.plateDown(s.item);
+    }
     return n;
   }
   function updateStaff(s, dt) {
