@@ -59,6 +59,9 @@
       resStats: '配膳 {served}品 ・ 会計 {paid}卓 ・ 怒って帰った {angry}人 ・ 食い逃げ {dine}卓 ・ ロス {waste}€',
       waste: 'ロス -{n}€',
       resUnpaid: '閉店時に未会計だった分: {n}€',
+      // web-only:start
+      storeGet: 'Android アプリ', storeName: 'Google Play で入手',
+      // web-only:end
       toTitle: 'タイトルへ',
       resume: '再開する',
       privacy: 'プライバシーポリシー',
@@ -135,6 +138,9 @@
       resStats: 'Served {served} · Bills {paid} · Left angry {angry} · Dine & dash {dine} · Waste €{waste}',
       waste: 'Waste -€{n}',
       resUnpaid: 'Unpaid at closing: €{n}',
+      // web-only:start
+      storeGet: 'GET IT ON', storeName: 'Google Play',
+      // web-only:end
       toTitle: 'Title screen',
       resume: 'Resume',
       privacy: 'Privacy Policy',
@@ -211,6 +217,9 @@
       resStats: 'Serviert {served} · Rechnungen {paid} · Verärgert gegangen {angry} · Zechpreller {dine} · Verlust {waste} €',
       waste: 'Verlust -{n} €',
       resUnpaid: 'Offen bei Feierabend: {n} €',
+      // web-only:start
+      storeGet: 'JETZT BEI', storeName: 'Google Play',
+      // web-only:end
       toTitle: 'Zum Titel',
       resume: 'Weiter',
       privacy: 'Datenschutz',

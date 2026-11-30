@@ -252,3 +252,18 @@ body.game-page { overscroll-behavior: none; height: 100dvh; overflow: hidden; }
 #rescue-watch { display: block; width: 100%; margin: 6px 0 4px; background: #2a7fd4; color: #fff; padding: 10px; font-size: 15px; }
 #rescue-watch:disabled { background: #9db7d3; }
 #rescue-next { background: #efe0c2; color: #3a2414; padding: 6px 14px; font-size: 13px; margin-top: 2px; }
+
+/* web-only:start */
+/* Google Play へのリンク（Web 版のみ。アプリ用のビルドでは取り除く）。techgymjp/jackal の storeLinks と同じ見た目 */
+.store-links { display: flex; justify-content: center; margin: 10px 0 2px; }
+.storeBtn {
+  display: inline-flex; align-items: center; gap: 8px; min-width: 170px; box-sizing: border-box;
+  padding: 6px 16px 6px 12px; border-radius: 10px; border: 1px solid rgba(255, 255, 255, 0.6);
+  background: rgba(0, 0, 0, 0.85); color: #fff; text-decoration: none; line-height: 1.15; font-family: sans-serif; text-align: left;
+}
+.storeBtn .ic { width: 22px; text-align: center; font-size: 20px; }
+.storeBtn .gp { color: #34d17a; }
+.storeBtn small { display: block; font-size: 10px; opacity: 0.85; }
+.storeBtn b { font-size: 15px; }
+.howto-page .store-links { margin: 18px 0 0; }
+/* web-only:end */

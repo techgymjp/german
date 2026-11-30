@@ -1213,6 +1213,14 @@
       } catch (_) { /* キャンセル等 */ }
     };
   }
+  // Google Play へのリンク（Web 版のタイトル画面だけ。アプリ用のビルドではこの範囲ごと取り除く）
+  function storeLinksHtml() {
+    let html = '';
+    // web-only:start
+    if (!NATIVE) html = `<div class="store-links"><a class="storeBtn" href="https://play.google.com/store/apps/details?id=jp.techgym.german" target="_blank" rel="noopener"><span class="ic gp">▶</span><span><small>${t('storeGet')}</small><b>${t('storeName')}</b></span></a></div>`;
+    // web-only:end
+    return html;
+  }
   // X に投稿するボタン（Web 版だけ。アプリでは共有メニューから X も選べる）
   function xLinkHtml() {
     let html = '';
@@ -1232,6 +1240,7 @@
       <p class="day-badge">📅 ${t('dayLabel', { d: fmtDay(todayKey()) })}</p>
       <button class="primary" id="ov-start">${t('start')}</button>
       <a class="secondary" href="howto.html">📖 ${t('howto')}</a>
+      ${storeLinksHtml()}
       ${today.played ? `<p class="small">${t('todayBest', { g: today.guests, s: today.sales })}</p>` : ''}
       ${best.guests || best.sales ? `<p class="small">${t('best', { g: best.guests, s: best.sales })}</p>` : ''}
       <p class="small">${t('sameDay')}</p>

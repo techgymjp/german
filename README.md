@@ -31,6 +31,7 @@
 ## Android アプリ
 
 - パッケージ名：`jp.techgym.german`（縦画面固定）
+- Google Play：https://play.google.com/store/apps/details?id=jp.techgym.german （Web 版のタイトル画面と遊び方のページにリンクあり。アプリには入れない）
 - 動作確認用 APK（デバッグ署名・テスト広告。Google Play 版ではありません）
   - リリース画面：https://github.com/techgymjp/german/releases/tag/android-latest
   - APK を直接ダウンロード：https://github.com/techgymjp/german/releases/latest/download/oktoberfest.apk
