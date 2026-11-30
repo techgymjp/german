@@ -104,6 +104,7 @@ body.game-page { overscroll-behavior: none; height: 100dvh; overflow: hidden; }
 .card .lang-switch button { background: #efe0c2; color: #6b4a2e; height: 28px; }
 .card .lang-switch button.on { background: var(--gold); color: #3a2414; }
 .card h2 { margin: 8px 0 6px; font-size: 26px; }
+.card > .lang-switch + h2 { margin-top: 30px; }
 .card p { margin: 6px 0; line-height: 1.6; }
 .card .small { font-size: 13px; color: #6b4a2e; }
 .card .logo { font-size: 44px; line-height: 1; margin-top: 14px; display: flex; justify-content: center; align-items: center; gap: 6px; }
@@ -121,6 +122,13 @@ body.game-page { overscroll-behavior: none; height: 100dvh; overflow: hidden; }
   display: block; margin: 10px 0 4px; background: #efe0c2; color: #3a2414; border-radius: 30px;
   padding: 11px 20px; font-size: 15px; font-weight: bold; text-decoration: none;
 }
+.share-row { display: flex; gap: 8px; margin-top: 12px; }
+.share-row .share, .share-row .share-x {
+  flex: 1; display: flex; align-items: center; justify-content: center; gap: 4px; border: 0; border-radius: 30px;
+  padding: 11px 10px; font-size: 15px; font-weight: bold; cursor: pointer; text-decoration: none; touch-action: manipulation;
+}
+.share-row .share { background: #2a7fd4; color: #fff; }
+.share-row .share-x { background: #111; color: #fff; }
 .result { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin: 12px 0; }
 .result div { background: #f3e3c4; border-radius: 12px; padding: 10px 6px; display: flex; flex-direction: column; gap: 2px; }
 .result span { font-size: 13px; color: #6b4a2e; }

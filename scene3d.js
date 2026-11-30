@@ -14,6 +14,13 @@
   const peopleViews = new Map();
 
   // ---------- 共通 ----------
+  let hemi = null, sunLight = null;
+  // ツヤ（クリアコート）付きの素材。軽量モードでは通常の素材にする
+  function phys(o) {
+    if (!LOW) return new THREE.MeshPhysicalMaterial(o);
+    const { clearcoat, clearcoatRoughness, ...rest } = o;
+    return new THREE.MeshStandardMaterial(rest);
+  }
   const matCache = new Map();
   function mat(color, opts = {}) {
     const key = color + JSON.stringify(opts);
@@ -36,6 +43,73 @@
     if (repeat) { t.wrapS = t.wrapT = THREE.RepeatWrapping; t.repeat.set(repeat[0], repeat[1]); }
     return t;
   }
+  // ---------- 描画を軽くする：動かない部品を素材ごとに1つの形にまとめる ----------
+  function mergeInto(meshes, parent, disposable) {
+    const byMat = new Map();
+    meshes.forEach((m) => { const k = m.material; if (!byMat.has(k)) byMat.set(k, []); byMat.get(k).push(m); });
+    const inv = new THREE.Matrix4().copy(parent.matrixWorld).invert();
+    byMat.forEach((list, material) => {
+      const parts = list.map((m) => {
+        let g = m.geometry.clone();
+        g.applyMatrix4(new THREE.Matrix4().multiplyMatrices(inv, m.matrixWorld));
+        if (g.index) g = g.toNonIndexed();
+        return g;
+      });
+      const total = parts.reduce((a, g) => a + g.attributes.position.count, 0);
+      const pos = new Float32Array(total * 3), nor = new Float32Array(total * 3), uv = new Float32Array(total * 2);
+      let o = 0;
+      parts.forEach((g) => {
+        const n = g.attributes.position.count;
+        pos.set(g.attributes.position.array, o * 3);
+        if (g.attributes.normal) nor.set(g.attributes.normal.array, o * 3);
+        if (g.attributes.uv) uv.set(g.attributes.uv.array, o * 2);
+        o += n; g.dispose();
+      });
+      const mg = new THREE.BufferGeometry();
+      mg.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+      mg.setAttribute('normal', new THREE.BufferAttribute(nor, 3));
+      mg.setAttribute('uv', new THREE.BufferAttribute(uv, 2));
+      const mm = new THREE.Mesh(mg, material);
+      mm.castShadow = list.some((m) => m.castShadow); mm.receiveShadow = true;
+      mm.userData.disposable = disposable;
+      parent.add(mm);
+    });
+    meshes.forEach((m) => m.parent && m.parent.remove(m));
+  }
+  // グループ内の（動かない）メッシュをまとめる
+  function mergeStatic(group, keep = new Set()) {
+    group.updateMatrixWorld(true);
+    const list = [];
+    group.traverse((o) => { if (o.isMesh && !keep.has(o) && !o.userData.disposable && !Array.isArray(o.material)) { /* 面ごとに素材が違う部品はまとめない */ let p = o.parent, ok = true; while (p && p !== group) { if (keep.has(p)) ok = false; p = p.parent; } if (ok) list.push(o); } });
+    if (list.length > 1) mergeInto(list, group, true);
+    return group;
+  }
+  // 部品（形＋位置）を1つの形に焼き込んでキャッシュする
+  function baked(key, parts) {
+    return geo(key, () => {
+      const tmp = new THREE.Group();
+      parts.forEach(([g, setup]) => { const m = new THREE.Mesh(g); setup(m); tmp.add(m); });
+      tmp.updateMatrixWorld(true);
+      const holder = new THREE.Group();
+      mergeInto(tmp.children.slice(), holder, false);
+      return holder.children[0].geometry;
+    });
+  }
+  function disposeTree(obj) { obj.traverse((o) => { if (o.isMesh && o.userData.disposable) o.geometry.dispose(); }); }
+  // カウンターやトレイの料理は毎回同じ形なので、まとめた形を使い回す
+  const plateCache = new Map();
+  function cachedPlate(item, seed) {
+    const key = item + seed;
+    if (!plateCache.has(key)) {
+      const g = mergeStatic(makePlate(item, 5, 5, seed));
+      g.traverse((o) => { if (o.isMesh) o.userData.disposable = false; });
+      plateCache.set(key, g);
+    }
+    const src = plateCache.get(key), copy = new THREE.Group();
+    src.children.forEach((m) => { const c = new THREE.Mesh(m.geometry, m.material); c.castShadow = m.castShadow; c.receiveShadow = true; copy.add(c); });
+    return copy;
+  }
+
   // 再現性のある乱数（皿ごとの盛り付けを毎フレーム同じにする）
   function rng(seed) { let s = seed >>> 0 || 1; return () => ((s = (s * 1664525 + 1013904223) >>> 0) / 4294967296); }
 
@@ -189,12 +263,14 @@
   }
 
   // ---------- 初期化 ----------
+  // スマホなどは軽量モード：解像度・影・照明・ツヤの計算を抑える
+  const LOW = (window.matchMedia && matchMedia('(pointer: coarse)').matches) || Math.min(screen.width, screen.height) < 820;
   function init(cv) {
     canvas = cv;
     try {
-      renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: false });
+      renderer = new THREE.WebGLRenderer({ canvas, antialias: !LOW, alpha: false, powerPreference: 'high-performance' });
     } catch (e) { return false; }
-    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, LOW ? 1.5 : 2));
     renderer.outputEncoding = THREE.sRGBEncoding;
     renderer.shadowMap.enabled = true;
     renderer.shadowMap.type = THREE.PCFSoftShadowMap;
@@ -226,12 +302,14 @@
     roomGroup = new THREE.Group(); scene.add(roomGroup);
 
     // 照明
-    scene.add(new THREE.HemisphereLight(0xfff0d8, 0x40281a, 0.55));
+    hemi = new THREE.HemisphereLight(0xfff0d8, 0x40281a, LOW ? 0.75 : 0.55);
+    scene.add(hemi);
     const sun = new THREE.DirectionalLight(0xffe4b8, 0.85);
+    sunLight = sun;
     sun.position.set(worldW * 0.35, 26, worldH + 8);
     sun.target.position.set(worldW / 2, 0, worldH / 2);
     sun.castShadow = true;
-    sun.shadow.mapSize.set(2048, 2048);
+    sun.shadow.mapSize.set(LOW ? 1024 : 2048, LOW ? 1024 : 2048);
     const sc = sun.shadow.camera; const ext = Math.max(worldW, worldH) * 0.75;
     sc.left = -ext; sc.right = ext; sc.top = ext; sc.bottom = -ext; sc.near = 1; sc.far = 80;
     sun.shadow.bias = -0.0008;
@@ -303,6 +381,7 @@
     }
     counterGroup = new THREE.Group(); scene.add(counterGroup); counterSig = '';
     // テーブル
+    mergeStatic(roomGroup); // 壁・旗・バーなど動かない部品をまとめる
     for (const tb of L.tables) tableViews.set(tb, makeTableView(tb));
     fitCamera();
   }
@@ -437,13 +516,14 @@
     dimple.wrapS = dimple.wrapT = THREE.RepeatWrapping; dimple.repeat.set(2, 1);
     T.beer.wrapS = T.beer.wrapT = THREE.RepeatWrapping; T.beer.repeat.set(1, 1.6);
     MUG = {
-      glass: new THREE.MeshPhysicalMaterial({ color: 0xf2faf4, transparent: true, opacity: 0.3, roughness: 0.04, metalness: 0, clearcoat: 1, clearcoatRoughness: 0.05, bumpMap: dimple, bumpScale: 0.025, envMap: ENV, envMapIntensity: 1.5, depthWrite: false }),
-      lip: new THREE.MeshPhysicalMaterial({ color: 0xffffff, transparent: true, opacity: 0.55, roughness: 0.03, clearcoat: 1, envMap: ENV, envMapIntensity: 1.6, depthWrite: false }),
-      base: new THREE.MeshPhysicalMaterial({ color: 0xd8efe0, transparent: true, opacity: 0.6, roughness: 0.05, clearcoat: 1, envMap: ENV, envMapIntensity: 1.2 }),
-      beer: new THREE.MeshPhysicalMaterial({ map: T.beer, roughness: 0.18, clearcoat: 0.6, emissive: 0x7a4200, emissiveIntensity: 0.45, envMap: ENV, envMapIntensity: 0.5 }),
+      glass: phys({ color: 0xf2faf4, transparent: true, opacity: 0.3, roughness: 0.04, metalness: 0, clearcoat: 1, clearcoatRoughness: 0.05, bumpMap: dimple, bumpScale: 0.025, envMap: ENV, envMapIntensity: 1.5, depthWrite: false }),
+      lip: phys({ color: 0xffffff, transparent: true, opacity: 0.55, roughness: 0.03, clearcoat: 1, envMap: ENV, envMapIntensity: 1.6, depthWrite: false }),
+      base: phys({ color: 0xd8efe0, transparent: true, opacity: 0.6, roughness: 0.05, clearcoat: 1, envMap: ENV, envMapIntensity: 1.2 }),
+      beer: phys({ map: T.beer, roughness: 0.18, clearcoat: 0.6, emissive: 0x7a4200, emissiveIntensity: 0.45, envMap: ENV, envMapIntensity: 0.5 }),
       foam: new THREE.MeshStandardMaterial({ color: 0xfffaea, roughness: 0.92 }),
       film: new THREE.MeshStandardMaterial({ color: 0xfff6dc, transparent: true, opacity: 0.55, roughness: 0.9, side: THREE.DoubleSide, depthWrite: false }),
       dregs: new THREE.MeshStandardMaterial({ color: 0xe3a63a, transparent: true, opacity: 0.85 }),
+      warm: new THREE.MeshStandardMaterial({ color: 0xb07a2a, roughness: 0.5 }), // 気の抜けたぬるいビール
     };
     return MUG;
   }
@@ -452,8 +532,12 @@
     const Mt = mugMaterials();
     const g = new THREE.Group();
     const H = 0.74, R = 0.25;
-    const glass = mesh(geo('mug2glass', () => new THREE.CylinderGeometry(R, R * 0.97, H, 28, 1, true)), Mt.glass, false);
-    glass.position.y = H / 2; glass.renderOrder = 2; g.add(glass);
+    // ガラスの胴と取っ手は1つの形にまとめて使い回す（描画を軽く）
+    const glass = mesh(baked('mug3glass', [
+      [new THREE.CylinderGeometry(R, R * 0.97, H, 28, 1, true), (m) => { m.position.y = H / 2; }],
+      [new THREE.TorusGeometry(0.19, 0.055, 12, 20, Math.PI), (m) => { m.rotation.z = -Math.PI / 2; m.position.set(R + 0.01, H * 0.5, 0); }],
+    ]), Mt.glass, false);
+    glass.renderOrder = 2; g.add(glass);
     const lip = mesh(geo('mug2lip', () => new THREE.TorusGeometry(R - 0.012, 0.018, 8, 28)), Mt.lip, false);
     lip.rotation.x = Math.PI / 2; lip.position.y = H; g.add(lip);
     const base = mesh(geo('mug2base', () => new THREE.CylinderGeometry(R * 0.97, R * 0.97, 0.11, 28)), Mt.base, false);
@@ -462,21 +546,19 @@
     g.add(beer);
     // クリーミーな泡：縁から盛り上がり、もこもこ
     const foam = new THREE.Group();
-    const fb = mesh(geo('mug2foamb', () => new THREE.CylinderGeometry(R - 0.02, R - 0.025, 0.1, 24)), Mt.foam, false); foam.add(fb);
-    const fd = mesh(geo('mug2foamd', () => new THREE.SphereGeometry(R - 0.02, 24, 10, 0, Math.PI * 2, 0, Math.PI / 2)), Mt.foam, false);
-    fd.scale.y = 0.42; fd.position.y = 0.05; foam.add(fd);
+    const foamParts = [
+      [new THREE.CylinderGeometry(R - 0.02, R - 0.025, 0.1, 24), () => {}],
+      [new THREE.SphereGeometry(R - 0.02, 24, 10, 0, Math.PI * 2, 0, Math.PI / 2), (m) => { m.scale.y = 0.42; m.position.y = 0.05; }],
+    ];
     for (let i = 0; i < 5; i++) {
       const a = (i / 5) * Math.PI * 2 + 0.4;
-      const b = mesh(geo('mug2bump', () => new THREE.SphereGeometry(0.07, 10, 8)), Mt.foam, false);
-      b.scale.set(1, 0.7, 1); b.position.set(Math.cos(a) * (R - 0.07), 0.07, Math.sin(a) * (R - 0.07)); foam.add(b);
+      foamParts.push([new THREE.SphereGeometry(0.07, 10, 8), (m) => { m.scale.set(1, 0.7, 1); m.position.set(Math.cos(a) * (R - 0.07), 0.07, Math.sin(a) * (R - 0.07)); }]);
     }
+    foam.add(mesh(baked('mug3foam', foamParts), Mt.foam, false));
     // なみなみの時だけ、縁から少し垂れる泡
     const drip = mesh(geo('mug2drip', () => new THREE.CapsuleGeometry(0.03, 0.09, 4, 8)), Mt.foam, false);
     drip.position.set(-R * 0.72, -0.05, R * 0.72); foam.add(drip);
     g.add(foam);
-    // 太いD字型の取っ手
-    const handle = mesh(geo('mug2handle', () => new THREE.TorusGeometry(0.19, 0.055, 12, 20, Math.PI)), Mt.glass, false);
-    handle.rotation.z = -Math.PI / 2; handle.position.set(R + 0.01, H * 0.5, 0); g.add(handle);
     g.scale.setScalar(scale);
     g.userData.setLevel = (l) => {
       l = Math.max(0, Math.min(1, l));
@@ -488,6 +570,7 @@
       drip.visible = l > 0.95;
     };
     g.userData.setLevel(1);
+    g.userData.warm = () => { foam.visible = false; beer.material = Mt.warm; };
     return g;
   }
   function makeEmptyMug() {
@@ -549,7 +632,7 @@
       if (kind.herb) for (let i = 0; i < 160; i++) { g.fillStyle = `rgba(${50 + Math.random() * 40},${90 + Math.random() * 40},40,.8)`; g.fillRect(Math.random() * w, Math.random() * h, 2, 2); }
       g.fillStyle = 'rgba(255,235,200,.28)'; g.fillRect(0, h * 0.2, w, 3); // つやの筋
     });
-    wurstMats[kind.name] = new THREE.MeshPhysicalMaterial({ map: tex, roughness: 0.3, clearcoat: 1, clearcoatRoughness: 0.12, envMap: ENV, envMapIntensity: 0.9 });
+    wurstMats[kind.name] = phys({ map: tex, roughness: 0.3, clearcoat: 1, clearcoatRoughness: 0.12, envMap: ENV, envMapIntensity: 0.9 });
     return wurstMats[kind.name];
   }
   // 写真のような盛り合わせ：黒い鉄板の楕円皿（木の台付き）にソーセージ5本、ザワークラウト、粒マスタード
@@ -575,7 +658,7 @@
     if (!M_.kraut) {
       M_.kraut = new THREE.MeshStandardMaterial({ color: 0xf1e7b8, roughness: 0.55 });
       M_.kraut2 = new THREE.MeshStandardMaterial({ color: 0xe3d48e, roughness: 0.55 });
-      M_.grain = new THREE.MeshPhysicalMaterial({ color: 0xb39431, roughness: 0.45, clearcoat: 0.4 });
+      M_.grain = phys({ color: 0xb39431, roughness: 0.45, clearcoat: 0.4 });
     }
     for (let i = 0; i < 90; i++) {
       const k = mesh(geo('kraut', () => new THREE.BoxGeometry(0.12, 0.012, 0.018)), i % 3 ? M_.kraut : M_.kraut2, false);
@@ -621,10 +704,10 @@
     oil.position.y = 0.035; base.add(oil);
     if (!M_.slice2) {
       // 油のツヤ（クリアコート）とこんがりした縁
-      M_.slice2 = new THREE.MeshPhysicalMaterial({ map: T.slice, roughness: 0.45, clearcoat: 0.55, clearcoatRoughness: 0.3, envMap: ENV, envMapIntensity: 0.5 });
+      M_.slice2 = phys({ map: T.slice, roughness: 0.45, clearcoat: 0.55, clearcoatRoughness: 0.3, envMap: ENV, envMapIntensity: 0.5 });
       M_.bacon = new THREE.MeshStandardMaterial({ map: T.bacon, roughness: 0.5 });
       M_.baconCrisp = new THREE.MeshStandardMaterial({ color: 0x6e2414, roughness: 0.45 });
-      M_.onion2 = new THREE.MeshPhysicalMaterial({ color: 0xc98a3a, roughness: 0.35, clearcoat: 0.4, transparent: true, opacity: 0.92 });
+      M_.onion2 = phys({ color: 0xc98a3a, roughness: 0.35, clearcoat: 0.4, transparent: true, opacity: 0.92 });
     }
     // スライスを山盛りに（中央ほど高く）
     const n = bites <= 0 ? 0 : Math.ceil(bites / max * 46); // 山盛り
@@ -711,7 +794,7 @@
       });
     });
     // テーブルを照らす暖色の灯り（料理がおいしそうに見えるように）
-    const pl = new THREE.PointLight(0xffc77a, 0.55, 9, 1.6); pl.position.set(0, 5, 0.8); g.add(pl);
+    if (!LOW) { const pl = new THREE.PointLight(0xffc77a, 0.55, 9, 1.6); pl.position.set(0, 5, 0.8); g.add(pl); }
     // 席ごとの手元ジョッキ
     const seatMugs = tb.seats.map((s) => {
       const m = makeMug(MUG_SCALE); m.visible = false;
@@ -721,6 +804,7 @@
       g.add(m); return m;
     });
     const items = new THREE.Group(); items.position.y = TABLE_H + 0.1; g.add(items);
+    mergeStatic(g, new Set([items, ...seatMugs])); // テーブル・クロス・ベンチをまとめる
     scene.add(g);
     return { group: g, items, seatMugs, sig: '' };
   }
@@ -734,15 +818,15 @@
       if (show) m.userData.setLevel(c.level);
     });
     // 卓上（料理・置きビール・空きジョッキ）は変化したときだけ作り直す
-    const sig = JSON.stringify([tb.plates.map((p) => [p.item, p.bites, p.id]), tb.beerStock, tb.emptyMugs]);
+    const sig = JSON.stringify([tb.plates.map((p) => [p.item, p.bites, p.id]), tb.beerStock, tb.warmMugs, tb.emptyMugs]);
     if (sig === v.sig) return;
     v.sig = sig;
-    while (v.items.children.length) v.items.remove(v.items.children[0]);
+    while (v.items.children.length) { disposeTree(v.items.children[0]); v.items.remove(v.items.children[0]); }
     const hw = tb.w * K / 2;
     tb.plates.forEach((p, i) => {
       // 料理はテーブル中央（手前の2人の間から見える位置）に並べる
       const slot = [0, -0.9, 0.9][i] || 0;
-      const pm = makePlate(p.item, p.bites, p.max, p.id * 7919);
+      const pm = mergeStatic(makePlate(p.item, p.bites, p.max, p.id * 7919));
       pm.scale.setScalar(FOOD_SCALE);
       pm.position.set(slot, 0, i > 1 ? -0.25 : 0);
       pm.rotation.y = (p.id % 5) * 0.7;
@@ -751,6 +835,13 @@
     for (let i = 0; i < tb.beerStock; i++) {
       const m = makeMug(0.9 * MUG_SCALE);
       m.position.set(-hw + 0.32 + Math.floor(i / 2) * 0.42, 0, (i % 2 ? 0.2 : -0.2));
+      v.items.add(m);
+    }
+    // ぬるくなったビール：泡が消えて色が沈んだジョッキ
+    for (let i = 0; i < tb.warmMugs; i++) {
+      const m = makeMug(0.9 * MUG_SCALE); m.userData.setLevel(0.82); m.userData.warm();
+      const j = tb.beerStock + i;
+      m.position.set(-hw + 0.32 + Math.floor(j / 2) * 0.42, 0, (j % 2 ? 0.2 : -0.2));
       v.items.add(m);
     }
     for (let i = 0; i < tb.emptyMugs; i++) {
@@ -883,7 +974,7 @@
     }
     const brows = [-1, 1].map((s) => { const b = mesh(geo('brow', () => new THREE.BoxGeometry(0.13, 0.025, 0.02)), hairM, false); b.position.set(s * 0.13, 0.17, 0.34); head.add(b); return b; });
     const cheekM = new THREE.MeshStandardMaterial({ color: look.staff ? 0xff7a8a : 0xe0463c, transparent: true, opacity: 0, roughness: 0.8 });
-    [-1, 1].forEach((s) => { const c = mesh(geo('cheek', () => new THREE.SphereGeometry(0.075, 8, 6)), cheekM, false); c.scale.z = 0.4; c.position.set(s * 0.21, -0.07, 0.3); head.add(c); });
+    const cheeks = [-1, 1].map((s) => { const c = mesh(geo('cheek', () => new THREE.SphereGeometry(0.075, 8, 6)), cheekM, false); c.scale.z = 0.4; c.position.set(s * 0.21, -0.07, 0.3); head.add(c); return c; });
     const mouth = mesh(geo('mouth', () => new THREE.TorusGeometry(0.07, 0.018, 6, 12, Math.PI)), mat(look.staff ? '#d6445a' : '#7a2e22'), false);
     mouth.position.set(0, -0.15, 0.335); mouth.rotation.z = Math.PI; head.add(mouth);
     // 髪
@@ -930,6 +1021,11 @@
     const trayItems = new THREE.Group(); trayItems.position.y = 0.03; tray.add(trayItems);
     tray.position.set(0.45, 2.15, 0.75); tray.visible = false; body.add(tray);
 
+    // 描画を軽く：動かない部品（体・髪・帽子など）を素材ごとにまとめる。動く部品（手足・目・口・エプロン）はそのまま
+    const keepBody = new Set([...legs, ...arms, head, tray]);
+    if (apronRef) [apronRef.mesh, apronRef.wrap, apronRef.sash].forEach((m) => m && keepBody.add(m));
+    mergeStatic(body, keepBody);
+    mergeStatic(head, new Set([...eyes, ...brows, mouth, ...cheeks]));
     root.userData = { body, legs, arms, head, eyes, brows, mouth, cheekM, handMug, tray, trayItems, traySig: '', last: null, apron: apronRef };
     scene.add(root);
     return root;
@@ -1002,7 +1098,7 @@
           const coin = mesh(geo('coin', () => new THREE.CylinderGeometry(0.08, 0.08, 0.02, 12)), mat('#e0b23a', { metalness: 0.8, roughness: 0.3 })); coin.position.set(0.25, 0.04, 0.1); ti.add(coin);
         } else {
           for (let i = 0; i < st.tray.count; i++) {
-            const p = makePlate(st.tray.item, 5, 5, 11 + i); p.scale.setScalar(0.6); p.position.y = i * 0.16; ti.add(p);
+            const p = cachedPlate(st.tray.item, 11 + i); p.scale.setScalar(0.6); p.position.y = i * 0.16; ti.add(p);
           }
         }
       }
@@ -1011,14 +1107,17 @@
   // ジョッキを下げる・皿を下げるスタッフのトレイ（空き食器）
   function beginFrame() { peopleViews.forEach((r) => { r.userData.seen = false; }); }
   function endFrame() {
-    peopleViews.forEach((r, ent) => { if (!r.userData.seen) { scene.remove(r); peopleViews.delete(ent); } });
+    peopleViews.forEach((r, ent) => { if (!r.userData.seen) { scene.remove(r); disposeTree(r); peopleViews.delete(ent); } });
   }
   let lastT = 0;
   function render() {
     // ビールの泡（炭酸）が下から立ちのぼる
     if (FT && FT.beer) { const now = performance.now() / 1000; FT.beer.offset.y -= Math.min(0.05, now - lastT) * 0.35; lastT = now; }
+    // 軽量モード：影の更新は3フレームに1回（人の動きはゆっくりなので見た目はほぼ変わらない）
+    if (LOW) { frameNo++; renderer.shadowMap.autoUpdate = false; if (frameNo % 3 === 0) renderer.shadowMap.needsUpdate = true; }
     renderer.render(scene, camera);
   }
+  let frameNo = 0;
   function project(xpx, ypx, h) {
     const v = new THREE.Vector3(xpx * K, h, ypx * K).project(camera);
     return { x: (v.x + 1) / 2 * canvas.clientWidth, y: (1 - v.y) / 2 * canvas.clientHeight, visible: v.z < 1 };
@@ -1040,7 +1139,7 @@
           o = makeMug(0.85);
           off = ((i % 4) - 1.5) * 0.34; side = i < 4 ? -0.2 : 0.2;
         } else {
-          o = makePlate(c.item, 5, 5, 31 + i); o.scale.setScalar(0.55);
+          o = cachedPlate(c.item, 31 + i); o.scale.setScalar(0.55);
           off = (i - 1) * 0.78; side = 0;
         }
         if (COUNTER.axis === 'z') o.position.set(COUNTER.at + side, COUNTER.top, along + off);
@@ -1050,8 +1149,27 @@
     }
   }
 
+  // 閉店：照明を落とす
+  function setDim(on) {
+    if (hemi) hemi.intensity = (LOW ? 0.75 : 0.55) * (on ? 0.4 : 1);
+    if (sunLight) sunLight.intensity = 0.85 * (on ? 0.35 : 1);
+  }
+  // 開店前の準備：料理・ジョッキ・人物を一度描画用に準備しておき、プレイ中に引っかからないようにする
+  function warmup(looks) {
+    const tmp = new THREE.Group(); tmp.position.set(worldW / 2, 0, worldH / 2); scene.add(tmp);
+    tmp.add(mergeStatic(makePlate('sausage', 5, 5, 1)), mergeStatic(makePlate('potato', 5, 5, 2)));
+    tmp.add(makeMug(), makeEmptyMug());
+    const warm = makeMug(); warm.userData.warm(); tmp.add(warm);
+    cachedPlate('sausage', 11); cachedPlate('potato', 11);
+    const people = looks.map((l) => { const r = makePerson(l); scene.remove(r); tmp.add(r); return r; });
+    people.forEach((r) => { const u = r.userData; if (u.apron && u.apron.wrap) u.apron.wrap.visible = true; u.tray.visible = true; u.handMug.visible = true; });
+    try { renderer.compile(scene, camera); renderer.render(scene, camera); } catch (_) { /* ignore */ }
+    scene.remove(tmp); disposeTree(tmp);
+  }
+
   window.Scene3D = {
-    init, build, fitCamera, setView, setPitch, syncTable, syncCounter, syncPerson, beginFrame, endFrame, render, project,
+    init, build, fitCamera, setView, setPitch, syncTable, syncCounter, setDim, warmup, LOW,
+    info: () => ({ calls: renderer.info.render.calls, triangles: renderer.info.render.triangles, geometries: renderer.info.memory.geometries }), syncPerson, beginFrame, endFrame, render, project,
     TABLE_H, BENCH_H,
   };
 })();

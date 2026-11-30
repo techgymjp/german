@@ -27,7 +27,8 @@
   const QUEUE_PATIENCE = 60;    // 秒：入口で席を待てる時間（行列店の客は辛抱強い）
   const ROAM_IDLE = 3;          // 秒：届け先がないときに店内を回ってから戻るまで
   const SERVE_TIME = 0.3;       // 秒：1つ置く時間
-  const WASTE = { beer: 2, potato: 4, sausage: 4 }; // €：持ち帰り・食べ残しのロス（無駄に出すと損）
+  const WASTE = { beer: 2, potato: 4, sausage: 4 };
+  const WARM_TIME = 20;         // 秒：テーブルに置いたビールがぬるくなるまで // €：持ち帰り・食べ残しのロス（無駄に出すと損）
   const PREP_TIME = { beer: 1.4, potato: 0.9, sausage: 0.9 }; // 秒：カウンターに出してから持っていくまで
   const PACE_DECAY = 0.8;       // 1杯飲むごとにペースが落ちる
   const PACE_DONE = 0.45;       // これを下回ると「もう頼まない」
@@ -70,7 +71,7 @@
       ],
       service, group: null, wantsCheck: false, checkPat: 0, checkMax: CHECK_PATIENCE, bill: 0, preBill: 0,
       checkBy: null, clearBy: null,
-      beerStock: 0, emptyMugs: 0, plates: [], incoming: { beer: 0, potato: 0, sausage: 0 },
+      beerStock: 0, stockAt: [], warmMugs: 0, emptyMugs: 0, plates: [], incoming: { beer: 0, potato: 0, sausage: 0 },
     };
   }
   // 横長：テーブル 3列×2段（密集）、横方向の通路、左にバー
@@ -128,7 +129,7 @@
     W = L.W; H = L.H; TABLES = L.tables; STAFF_HOME = L.staffHome; QUEUE_SPOTS = L.queue; DOOR = L.door;
     document.documentElement.style.setProperty('--ar', String(W / H));
     document.body.classList.toggle('portrait', p);
-    if (has3D) { Scene3D.build(L); Scene3D.setView(L.view); }
+    if (has3D) { Scene3D.build(L); Scene3D.setView(L.view); warmed = false; }
     resizeCanvases();
     return true;
   }
@@ -149,6 +150,7 @@
       timeLeft: GAME_TIME, sales: 0, guests: 0,
       time: 0, paused: false, running: false,
       customers: [], queue: [], staff: [], effects: [],
+      countdown: 0, closingT: 0, result: null,
       groupsCome: 0, trend: 'sausage', dayKey: '', plan: null, nextGroup: 0, trendIdx: 0, pop: 1, clock: 0,
       stats: { served: 0, angry: 0, paid: 0, dine: 0, waste: 0, passed: 0, why: { thirst: 0, queue: 0, dine: 0 } }, flash: 0,
       stamina: Array(MAX_STAFF).fill(1),
@@ -370,6 +372,27 @@
       this.noise(0.06, 'bandpass', 2500, 0.1, 0.02, 2);
     },
     open() { [262, 330, 392, 523].forEach((f, i) => this.tone(f, 0.15, 'square', 0.05, i * 0.12)); },
+    // 開店前に音の準備（音声の初期化・ノイズ素材の作成・無音を鳴らして再生を許可させる）
+    prepare() {
+      try {
+        const ac = this.ctx(); if (!ac) return Promise.resolve();
+        if (!this.nbuf) {
+          this.nbuf = ac.createBuffer(1, ac.sampleRate * 1.5, ac.sampleRate);
+          const d = this.nbuf.getChannelData(0);
+          for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
+        }
+        const src = ac.createBufferSource(); src.buffer = ac.createBuffer(1, 1, ac.sampleRate); src.connect(ac.destination); src.start(0);
+        BGM.prepare(ac);
+        return ac.state === 'suspended' ? ac.resume() : Promise.resolve();
+      } catch (_) { return Promise.resolve(); }
+    },
+    // カウントダウンの時計の音（最後の3秒は高く）
+    tick(n) { this.tone(n <= 3 ? 1320 : 880, 0.07, 'square', n <= 3 ? 0.07 : 0.05); this.noise(0.02, 'highpass', 6000, 0.05); },
+    // 閉店の鐘「ゴーン」＋締めの和音
+    closingBell() {
+      [0, 0.9].forEach((d) => { this.tone(392, 2.2, 'sine', 0.22, d); this.tone(784, 1.6, 'sine', 0.08, d); this.tone(1176, 1.0, 'sine', 0.04, d); });
+      [[349, 440, 523], [523, 659, 784]].forEach((ch, i) => ch.forEach((f) => this.tone(f, 0.9, 'square', 0.035, 1.8 + i * 0.35)));
+    },
   };
 
   // ===== BGM：ブラスバンド風ポルカ（オリジナル曲・WebAudioで生成） =====
@@ -448,6 +471,13 @@
         playing = true; step = 0; next = ac.currentTime + 0.1;
         timer = setInterval(() => schedule(ac), 50);
       },
+      prepare(ac) {
+        if (!noise) {
+          noise = ac.createBuffer(1, ac.sampleRate * 0.1, ac.sampleRate);
+          const d = noise.getChannelData(0);
+          for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
+        }
+      },
       stop() {
         if (!playing) return;
         playing = false; clearInterval(timer); timer = null;
@@ -491,9 +521,12 @@
 
   // ===== テーブルの状態 =====
   const isStale = (p) => p.bites <= 0 || S.time - p.lastBite > STALE_TIME;
-  const used = (tb) => tb.emptyMugs + tb.beerStock;
+  const used = (tb) => tb.emptyMugs + tb.beerStock + tb.warmMugs;
+  // 置きビール：置いた時刻を記録。お客さんは古い順に取る。WARM_TIME 秒置きっぱなしだとぬるくなる
+  function addStock(tb) { tb.beerStock++; tb.stockAt.push(S.time); }
+  function takeStock(tb) { tb.beerStock--; tb.stockAt.shift(); }
   const freeSpace = (tb) => TABLE_CAP - used(tb);
-  const clearables = (tb) => tb.emptyMugs + tb.plates.filter(isStale).length;
+  const clearables = (tb) => tb.emptyMugs + tb.warmMugs + tb.plates.filter(isStale).length;
   const activeAt = (tb) => tb.seats.filter((s) => s.cust && s.cust.state === 'seated').map((s) => s.cust);
   // ときどきジョッキを口に運ぶ
   const isSipping = (c) => c.state === 'seated' && c.hasBeer && ((S.time * 0.45 + c.bob) % 1) < 0.16;
@@ -538,7 +571,7 @@
     });
   }
   function clearDishes(tb) {
-    tb.beerStock = 0; tb.emptyMugs = 0; tb.plates = [];
+    tb.beerStock = 0; tb.stockAt = []; tb.warmMugs = 0; tb.emptyMugs = 0; tb.plates = [];
     tb.incoming = { beer: 0, potato: 0, sausage: 0 };
   }
   function freeTable(tb) {
@@ -598,7 +631,7 @@
         tb.emptyMugs++;
         if (c.drunk >= c.maxBeers || c.pace < PACE_DONE) { finish(c); return; }
         // テーブルに置いてあるビールがあれば勝手に取る
-        if (tb.beerStock > 0) { tb.beerStock--; giveBeer(c); }
+        if (tb.beerStock > 0) { takeStock(tb); giveBeer(c); }
         else waitForBeer(c, false);
       }
     } else {
@@ -718,11 +751,11 @@
   const leftoverLoss = (plates) => plates.filter((p) => p.bites > 0).reduce((a, p) => a + WASTE[p.item], 0);
   function clearTable(tb) {
     const stale = tb.plates.filter(isStale);
-    const n = tb.emptyMugs + stale.length;
+    const n = tb.emptyMugs + tb.warmMugs + stale.length;
     if (!n) return 0;
     addWaste(leftoverLoss(stale), tb.x + 40, tb.y);
     tb.plates = tb.plates.filter((p) => !isStale(p));
-    tb.emptyMugs = 0;
+    tb.emptyMugs = 0; tb.warmMugs = 0;
     floatText(tb.x, tb.y, `🧹 ×${n}`, '#e8f4ff', 15, 2.8);
     Sound.clink();
     return n;
@@ -742,7 +775,7 @@
         if (!c.hasBeer) { giveBeer(c); s.count--; n++; }
       }
       const low = activeAt(tb).filter((c) => c.hasBeer && c.level < 0.35).length;
-      while (s.count > 0 && tb.beerStock < low && freeSpace(tb) > 0) { tb.beerStock++; s.count--; n++; }
+      while (s.count > 0 && tb.beerStock < low && freeSpace(tb) > 0) { addStock(tb); s.count--; n++; }
       if (n) floatText(tb.x, tb.y, '🍺 Prost!', '#fff6c2', 15, 3.2);
     } else if (canPlaceFood(tb)) {
       tb.plates.push({ id: plateSeq++, item: s.item, bites: PLATE_BITES, max: PLATE_BITES, lastBite: S.time, reacted: false });
@@ -828,6 +861,20 @@
     clearDishes(tb); // 会計のついでにテーブルを片付ける
   }
 
+  // ===== 開店前の準備（音と3D描画の準備を済ませてから開始） =====
+  let warmed = false;
+  async function prepareAndStart() {
+    const btn = $('ov-start') || $('ov-retry');
+    if (btn) { btn.disabled = true; btn.textContent = t('preparing'); }
+    await Sound.prepare();
+    if (has3D && !warmed) {
+      await new Promise((r) => requestAnimationFrame(r));
+      Scene3D.warmup([...STAFF_LOOKS, ...OUTFITS.map((o, i) => ({ ...makeLook(mulberry32(i + 7)), outfit: o }))]);
+      warmed = true;
+    }
+    startGame();
+  }
+
   // ===== 営業（3分間） =====
   function startGame() {
     applyLayout(true);
@@ -852,6 +899,9 @@
     S.time += dt;
     S.timeLeft -= dt;
     if (S.timeLeft <= 0) { S.timeLeft = 0; closeShop(); return; }
+    // 閉店10秒前からカウントダウン
+    const cd = Math.ceil(S.timeLeft);
+    if (cd <= 10 && cd !== S.countdown) { S.countdown = cd; Sound.tick(cd); }
     if (S.timeLeft < 30) BGM.setTempo(160);
     // ソーセージがよく出る時間帯／ポテトがよく出る時間帯（その日の台本どおりに切り替わる）
     const tr = S.plan.trends;
@@ -897,7 +947,7 @@
         case 'walkIn':
           if (walk(c, dt, CUST_SPEED)) {
             c.state = 'seated';
-            if (c.table.beerStock > 0) { c.table.beerStock--; giveBeer(c); } else waitForBeer(c, true);
+            if (c.table.beerStock > 0) { takeStock(c.table); giveBeer(c); } else waitForBeer(c, true);
           }
           break;
         case 'seated': updateSeated(c, dt); break;
@@ -935,6 +985,14 @@
       }
     }
     // スタッフ
+    // 置きっぱなしのビールはぬるくなる（飲まれずロス。片付けるまでテーブルに残る）
+    for (const tb of TABLES) {
+      while (tb.stockAt.length && S.time - tb.stockAt[0] > WARM_TIME) {
+        tb.stockAt.shift(); tb.beerStock--; tb.warmMugs++;
+        addWaste(WASTE.beer, tb.x - 50, tb.y);
+        floatText(tb.x - 50, tb.y, t('warm'), '#ffd9a0', 14, 3.0);
+      }
+    }
     for (const s of S.staff) updateStaff(s, dt);
     // 疲れ：出ている店員は減り、バーで休んでいる店員は回復
     for (let i = 0; i < MAX_STAFF; i++) {
@@ -961,10 +1019,13 @@
     };
     saveBest({ sales: Math.max(best.sales, S.sales), guests: Math.max(best.guests, S.guests) });
     saveBest({ sales: Math.max(day.sales, S.sales), guests: Math.max(day.guests, S.guests) }, S.dayKey);
-    Sound.open();
-    showResult(res);
+    // 閉店の演出：鐘を鳴らして照明を落とし、少し間を置いてから結果を出す
+    Sound.closingBell();
+    if (has3D) Scene3D.setDim(true);
+    S.closingT = CLOSING_TIME; S.result = res;
     updateHUD();
   }
+  const CLOSING_TIME = 3.2;
 
   // ===== 画面 =====
   let overlayView = null; // 言語切替時に描き直す
@@ -994,11 +1055,26 @@
       <p class="small">${t('resStats', r.stats)}<br>${t('resWhy', r.stats.why)}<br>${t('resUnpaid', { n: r.unpaid })}</p>
       <p class="small">${t('todayBest', { g: loadBest(r.dayKey).guests, s: loadBest(r.dayKey).sales })} ／ ${t('best', { g: best.guests, s: best.sales })}</p>
       <p class="small">${t('sameDay')}</p>
+      <div class="share-row">
+        <button class="share" id="ov-share">📣 ${t('share')}</button>
+        <a class="share-x" id="ov-x" target="_blank" rel="noopener">𝕏 ${t('shareX')}</a>
+      </div>
       <button class="primary" id="ov-retry">${t('retry')}</button>
       <a class="secondary" href="howto.html">📖 ${t('howto')}</a>
     </div>`, () => showResult(r));
     mountOverlaySwitch();
-    $('ov-retry').onclick = startGame;
+    $('ov-retry').onclick = prepareAndStart;
+    // シェア：スマホは共有メニュー、PCは文面をコピー。Xへの投稿ボタンも
+    const url = location.protocol.startsWith('http') ? location.origin + location.pathname : 'https://techgymjp.github.io/german/';
+    const text = t('shareText', { d: fmtDay(r.dayKey), g: r.guests, s: r.sales });
+    $('ov-x').href = `https://x.com/intent/post?text=${encodeURIComponent(text + ' #OktoberfestGame')}&url=${encodeURIComponent(url)}`;
+    $('ov-share').onclick = async () => {
+      try {
+        if (navigator.share) { await navigator.share({ title: t('title'), text, url }); return; }
+        await navigator.clipboard.writeText(`${text} ${url}`);
+        toast(t('copied'));
+      } catch (_) { /* キャンセル等 */ }
+    };
   }
   function showTitle() {
     const best = loadBest();
@@ -1017,7 +1093,7 @@
       ${has3D ? '' : `<p class="small">⚠️ ${t('no3d')}</p>`}
     </div>`, showTitle);
     mountOverlaySwitch();
-    $('ov-start').onclick = startGame;
+    $('ov-start').onclick = prepareAndStart;
     if (!has3D) $('ov-start').disabled = true;
   }
   function mountOverlaySwitch() {
@@ -1176,6 +1252,31 @@
       g.addColorStop(0, 'rgba(230,25,15,0)'); g.addColorStop(1, `rgba(230,25,15,${0.75 * a})`);
       octx.fillStyle = g; octx.fillRect(0, 0, w, h);
     }
+    // 閉店10秒前のカウントダウン（大きな数字）
+    if (S.running && S.timeLeft <= 10 && S.timeLeft > 0) {
+      const n = Math.ceil(S.timeLeft), f = S.timeLeft - Math.floor(S.timeLeft);
+      const sc = 1 + f * 0.45, a = 0.7 + (1 - f) * 0.3;
+      octx.save(); octx.globalAlpha = a; octx.translate(w / 2, h * 0.42); octx.scale(sc, sc);
+      octx.font = `900 ${Math.round(Math.min(w, h) * 0.22)}px sans-serif`; octx.textAlign = 'center'; octx.textBaseline = 'middle';
+      octx.lineWidth = 10; octx.strokeStyle = 'rgba(0,0,0,.55)'; octx.strokeText(String(n), 0, 0);
+      octx.fillStyle = n <= 3 ? '#ff5a4a' : '#ffe08a'; octx.fillText(String(n), 0, 0);
+      octx.restore();
+    }
+    // 閉店の演出：店内を暗くして大きく「閉店！」
+    if (S.closingT > 0) {
+      const p = 1 - S.closingT / CLOSING_TIME;
+      octx.fillStyle = `rgba(10,5,0,${Math.min(0.55, p * 1.6)})`; octx.fillRect(0, 0, w, h);
+      const sc = Math.min(1, p * 4) * (1 + Math.sin(Math.min(1, p * 4) * Math.PI) * 0.15);
+      octx.save(); octx.translate(w / 2, h * 0.45); octx.scale(sc, sc);
+      const msg = I18N.lang === 'de' ? '🔔 Feierabend!' : `🔔 ${t('closedBig')} Feierabend!`;
+      const fs = Math.round(Math.min(w * 0.08, h * 0.12));
+      octx.font = `900 ${fs}px sans-serif`; octx.textAlign = 'center'; octx.textBaseline = 'middle';
+      const bw = octx.measureText(msg).width + fs;
+      octx.fillStyle = 'rgba(122,26,44,.92)'; roundRect(octx, -bw / 2, -fs * 0.9, bw, fs * 1.8, fs * 0.4); octx.fill();
+      octx.lineWidth = 4; octx.strokeStyle = '#f4b63f'; octx.stroke();
+      octx.fillStyle = '#fff6dc'; octx.fillText(msg, 0, 4);
+      octx.restore();
+    }
     if (S.paused && S.running) {
       octx.fillStyle = 'rgba(0,0,0,.45)'; octx.fillRect(0, 0, w, h);
       octx.fillStyle = '#fff'; octx.font = 'bold 36px sans-serif'; octx.textAlign = 'center'; octx.textBaseline = 'middle';
@@ -1188,6 +1289,10 @@
   function frame(now) {
     const dt = Math.min(0.05, (now - last) / 1000); last = now;
     if (S.running && !S.paused) update(dt);
+    if (S.closingT > 0) {
+      S.closingT -= dt; S.time += dt;
+      if (S.closingT <= 0) { if (has3D) Scene3D.setDim(false); showResult(S.result); }
+    }
     hudTimer -= dt;
     if (hudTimer <= 0) { updateHUD(); hudTimer = 0.1; }
     if (has3D) sync3D();
