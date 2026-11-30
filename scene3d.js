@@ -573,7 +573,7 @@
     lip.rotation.x = Math.PI / 2; lip.position.y = 0.14; base.add(lip);
     const handle = mesh(geo('panhandle', () => new THREE.BoxGeometry(0.5, 0.06, 0.11)), iron);
     handle.position.set(0.82, 0.12, 0); base.add(handle);
-    if (!M_.panOil) M_.panOil = new THREE.MeshStandardMaterial({ color: 0x5a3010, roughness: 0.25, metalness: 0.1, envMap: ENV, envMapIntensity: 0.6 });
+    if (!M_.panOil) M_.panOil = new THREE.MeshStandardMaterial({ color: 0x2a2724, roughness: 0.22, metalness: 0.5, envMap: ENV, envMapIntensity: 0.9 }); // 鍋底は鉄の色（油のツヤだけ残す）
     const oil = mesh(geo('panoil', () => new THREE.CylinderGeometry(0.53, 0.53, 0.01, 32)), M_.panOil, false);
     oil.position.y = 0.035; base.add(oil);
     if (!M_.slice2) {
