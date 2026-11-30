@@ -61,6 +61,12 @@
         g.strokeStyle = 'rgba(90,45,15,.25)';
         for (let k = 0; k < 18; k++) { g.beginPath(); const y = k * 7 + 3; g.moveTo(0, y); g.bezierCurveTo(80, y - 3, 160, y + 4, w, y); g.stroke(); }
       }),
+      cloth: canvasTex(256, 256, (g, w, h) => { // 白いリネン（織り目とうっすらした折り目）
+        g.fillStyle = '#fbfaf6'; g.fillRect(0, 0, w, h);
+        g.strokeStyle = 'rgba(180,170,150,.12)'; g.lineWidth = 1;
+        for (let i = 0; i < w; i += 3) { g.beginPath(); g.moveTo(i, 0); g.lineTo(i, h); g.stroke(); g.beginPath(); g.moveTo(0, i); g.lineTo(w, i); g.stroke(); }
+        g.fillStyle = 'rgba(150,140,120,.08)'; g.fillRect(w / 2 - 2, 0, 4, h); g.fillRect(0, h / 2 - 2, w, 4);
+      }),
       runner: canvasTex(128, 32, (g, w, h) => {
         const s = 16;
         for (let x = 0; x < w; x += s) for (let y = 0; y < h; y += s) { g.fillStyle = ((x + y) / s) % 2 ? '#ffffff' : '#3d86d6'; g.fillRect(x, y, s, s); }
@@ -117,7 +123,9 @@
     return true;
   }
 
-  const FOOD_SCALE = 1.25; // 料理を大きめに見せる
+  let FOOD_SCALE = 1.25; // 料理を大きめに見せる（縦長画面ではさらに大きく）
+  let MUG_SCALE = 1;
+  let BIG = false;
   let COUNTER = null, counterGroup = null, counterSig = '';
   let ENV = null;
   function clearScene() {
@@ -129,6 +137,9 @@
   function build(L) {
     clearScene();
     worldW = L.W * K; worldH = L.H * K;
+    BIG = L.bar === 'bottom';
+    FOOD_SCALE = BIG ? 1.2 : 1.1;
+    MUG_SCALE = BIG ? 1.25 : 1;
     roomGroup = new THREE.Group(); scene.add(roomGroup);
 
     // 照明
@@ -226,6 +237,8 @@
   // ---------- カメラ（画面に全体が収まるよう自動調整） ----------
   // プレイに必要な範囲（テーブル・入口の行列・スタッフ）だけを画面いっぱいに映す
   let VIEW = null;
+  const PITCH = { wide: 0.78, tall: 0.88 };
+  function setPitch(w, t) { PITCH.wide = w; PITCH.tall = t; fitCamera(); }
   function fitCamera() {
     if (!canvas) return;
     const w = canvas.clientWidth || 960, h = canvas.clientHeight || 640;
@@ -234,7 +247,7 @@
     const v = VIEW || { x0: 0, x1: worldW / K, y0: 0, y1: worldH / K };
     const x0 = v.x0 * K, x1 = v.x1 * K, z0 = v.y0 * K, z1 = v.y1 * K;
     camera.fov = camera.aspect < 0.85 ? 40 : 32;
-    const pitch = camera.aspect < 0.85 ? 1.13 : 1.0; // 見下ろし角（ラジアン）
+    const pitch = camera.aspect < 0.85 ? PITCH.tall : PITCH.wide; // 見下ろし角（ラジアン）：低いほど横から
     // 床の四隅と、奥側の人の頭の高さが収まるように
     const pts = [];
     [x0, x1].forEach((x) => { pts.push(new THREE.Vector3(x, 0, z0), new THREE.Vector3(x, 0, z1), new THREE.Vector3(x, 3.4, z0), new THREE.Vector3(x, 2.6, z1)); });
@@ -486,8 +499,14 @@
       const leg = mesh(new THREE.BoxGeometry(0.16, TABLE_H, td - 0.4), mat('#7a4a22'));
       leg.position.set(s * (tw / 2 - 0.5), TABLE_H / 2, 0); g.add(leg);
     });
-    const runner = mesh(new THREE.PlaneGeometry(tw * 0.82, 0.5), new THREE.MeshStandardMaterial({ map: TEX.runner }), false);
-    runner.rotation.x = -Math.PI / 2; runner.position.y = TABLE_H + 0.075; g.add(runner);
+    // 白いテーブルクロス（縁が垂れ下がる）
+    const clothM = new THREE.MeshStandardMaterial({ map: TEX.cloth, color: 0xffffff, roughness: 0.92 });
+    const cloth = mesh(new THREE.BoxGeometry(tw + 0.24, 0.03, td + 0.24), clothM, false);
+    cloth.position.y = TABLE_H + 0.085; g.add(cloth);
+    [[tw + 0.24, 0.05, 0, td / 2 + 0.12], [tw + 0.24, 0.05, 0, -td / 2 - 0.12], [0.05, td + 0.24, tw / 2 + 0.12, 0], [0.05, td + 0.24, -tw / 2 - 0.12, 0]].forEach(([w, d, x, z]) => {
+      const drape = mesh(new THREE.BoxGeometry(w, 0.42, d), clothM, false);
+      drape.position.set(x, TABLE_H - 0.12, z); g.add(drape);
+    });
     // ベンチ（ビアホール風）
     const seatZ = Math.abs(tb.seats[0].y - tb.y) * K;
     [-1, 1].forEach((s) => {
@@ -502,11 +521,13 @@
     const pl = new THREE.PointLight(0xffc77a, 0.55, 9, 1.6); pl.position.set(0, 5, 0.8); g.add(pl);
     // 席ごとの手元ジョッキ
     const seatMugs = tb.seats.map((s) => {
-      const m = makeMug(); m.visible = false;
-      m.position.set((s.x - tb.x) * K, TABLE_H + 0.07, (s.y < tb.y ? -1 : 1) * 0.78);
+      const m = makeMug(MUG_SCALE); m.visible = false;
+      const sxs = Math.sign(s.x - tb.x), szs = s.y < tb.y ? -1 : 1;
+      // 横からのアングルでも隠れないよう、各お客さんの外側（テーブルの両端寄り）に置く
+      m.position.set(sxs * (tw / 2 - 0.32), TABLE_H + 0.1, szs * (td / 2 - 0.36));
       g.add(m); return m;
     });
-    const items = new THREE.Group(); items.position.y = TABLE_H + 0.07; g.add(items);
+    const items = new THREE.Group(); items.position.y = TABLE_H + 0.1; g.add(items);
     scene.add(g);
     return { group: g, items, seatMugs, sig: '' };
   }
@@ -526,21 +547,22 @@
     while (v.items.children.length) v.items.remove(v.items.children[0]);
     const hw = tb.w * K / 2;
     tb.plates.forEach((p, i) => {
-      const slot = [-0.85, 0.85, 0, -0.42, 0.42][i] || 0;
+      // 料理はテーブル中央（手前の2人の間から見える位置）に並べる
+      const slot = [-0.55, 0.55, 0, -0.3, 0.3][i] || 0;
       const pm = makePlate(p.item, p.bites, p.max, p.id * 7919);
       pm.scale.setScalar(FOOD_SCALE);
-      pm.position.set(slot, 0, i > 1 ? 0.2 : 0);
+      pm.position.set(slot, 0, i > 1 ? -0.25 : 0);
       pm.rotation.y = (p.id % 5) * 0.7;
       v.items.add(pm);
     });
     for (let i = 0; i < tb.beerStock; i++) {
-      const m = makeMug(0.95);
-      m.position.set(-hw + 0.3 + (i % 2) * 0.45, 0, -0.25 + Math.floor(i / 2) * 0.48);
+      const m = makeMug(0.9 * MUG_SCALE);
+      m.position.set(-hw + 0.32 + Math.floor(i / 2) * 0.42, 0, (i % 2 ? 0.2 : -0.2));
       v.items.add(m);
     }
     for (let i = 0; i < tb.emptyMugs; i++) {
-      const m = makeEmptyMug(); m.scale.setScalar(0.85);
-      m.position.set(hw - 0.28 - (i % 3) * 0.4, 0, -0.32 + Math.floor(i / 3) * 0.4);
+      const m = makeEmptyMug(); m.scale.setScalar(0.85 * MUG_SCALE);
+      m.position.set(hw - 0.32 - Math.floor(i / 2) * 0.38, 0, (i % 2 ? 0.2 : -0.2));
       v.items.add(m);
     }
   }
@@ -770,7 +792,7 @@
   }
 
   window.Scene3D = {
-    init, build, fitCamera, setView, syncTable, syncCounter, syncPerson, beginFrame, endFrame, render, project,
+    init, build, fitCamera, setView, setPitch, syncTable, syncCounter, syncPerson, beginFrame, endFrame, render, project,
     TABLE_H, BENCH_H,
   };
 })();

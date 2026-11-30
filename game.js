@@ -54,12 +54,14 @@
   // ===== レイアウト（横長：PC・横持ち／縦長：スマホ縦持ち） =====
   let W = 960, H = 640, PORTRAIT = false, L = null;
   let TABLES = [], STAFF_HOME = [], QUEUE_SPOTS = [], DOOR = { x: 0, y: 0 };
-  function makeTable(id, x, y, service) {
+  // size: テーブルの幅・奥行きと座席の位置（縦長画面ではテーブルを大きくして料理を見やすく）
+  function makeTable(id, x, y, service, size = { w: 160, h: 90, sx: 42, sy: 78 }) {
+    const { w, h, sx, sy } = size;
     return {
-      id, x, y, w: 160, h: 90,
+      id, x, y, w, h,
       seats: [
-        { x: x - 42, y: y - 78, cust: null }, { x: x + 42, y: y - 78, cust: null },
-        { x: x - 42, y: y + 78, cust: null }, { x: x + 42, y: y + 78, cust: null },
+        { x: x - sx, y: y - sy, cust: null }, { x: x + sx, y: y - sy, cust: null },
+        { x: x - sx, y: y + sy, cust: null }, { x: x + sx, y: y + sy, cust: null },
       ],
       service, group: null, wantsCheck: false, checkPat: 0, checkMax: CHECK_PATIENCE, bill: 0, preBill: 0,
       checkBy: null, clearBy: null,
@@ -73,7 +75,7 @@
     [190, 455].forEach((y, r) => [355, 550, 745].forEach((x, c) => tables.push(makeTable(r * 3 + c + 1, x, y, { x: x - 98, y }))));
     return {
       W: 960, H: 640, tables, door, bar: 'left',
-      view: { x0: 135, x1: 935, y0: 70, y1: 548 }, // カメラに映す範囲
+      view: { x0: 135, x1: 935, y0: 70, y1: 530 }, // カメラに映す範囲
       staffHome: [160, 232, 304, 376, 448, 520].map((y) => ({ x: 165, y })),
       queue: [0, 1, 2, 3].map((i) => ({ x: 900, y: 110 + i * 62 })),
       route: (f, to) => [{ x: f.x, y: AY }, { x: to.x, y: AY }, { x: to.x, y: to.y }],
@@ -92,11 +94,12 @@
   function portraitLayout() {
     const AX = 300, QX = 555, door = { x: QX, y: 30 };
     const tables = [];
-    [190, 440, 690].forEach((y, r) => [180, 420].forEach((x, c) => tables.push(makeTable(r * 2 + c + 1, x, y, { x: c ? AX + 22 : AX - 22, y }))));
-    const gapY = (p, tb) => (p.y < tb.y ? tb.y - 78 - 48 : tb.y + 78 + 48);
+    const size = { w: 180, h: 104, sx: 50, sy: 86 };
+    [190, 440, 690].forEach((y, r) => [175, 425].forEach((x, c) => tables.push(makeTable(r * 2 + c + 1, x, y, { x: c ? AX + 22 : AX - 22, y }, size))));
+    const gapY = (p, tb) => (p.y < tb.y ? tb.y - size.sy - 40 : tb.y + size.sy + 40);
     return {
       W: 600, H: 900, tables, door, bar: 'bottom',
-      view: { x0: 92, x1: 588, y0: 75, y1: 840 },
+      view: { x0: 88, x1: 528, y0: 80, y1: 812 },
       staffHome: [125, 180, 235, 365, 420, 475].map((x) => ({ x, y: 820 })),
       queue: [0, 1, 2, 3].map((i) => ({ x: QX, y: 110 + i * 62 })),
       route: (f, to) => [{ x: AX, y: f.y }, { x: AX, y: to.y }, { x: to.x, y: to.y }],
