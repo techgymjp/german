@@ -220,32 +220,42 @@
   }
 
   // ---------- カメラ（画面に全体が収まるよう自動調整） ----------
+  // プレイに必要な範囲（テーブル・入口の行列・スタッフ）だけを画面いっぱいに映す
+  let VIEW = null;
   function fitCamera() {
     if (!canvas) return;
     const w = canvas.clientWidth || 960, h = canvas.clientHeight || 640;
     renderer.setSize(w, h, false);
     camera.aspect = w / h;
-    const portrait = worldH > worldW;
-    const tall = camera.aspect < 0.85;
-    camera.fov = tall ? 44 : 34;
-    const pitch = portrait ? (tall ? 1.12 : 1.0) : 0.92; // 見下ろし角（ラジアン）
-    const cx = worldW / 2, cz = worldH / 2 + (portrait ? 0.2 : 0.6);
+    const v = VIEW || { x0: 0, x1: worldW / K, y0: 0, y1: worldH / K };
+    const x0 = v.x0 * K, x1 = v.x1 * K, z0 = v.y0 * K, z1 = v.y1 * K;
+    camera.fov = camera.aspect < 0.85 ? 40 : 32;
+    const pitch = camera.aspect < 0.85 ? 1.13 : 1.0; // 見下ろし角（ラジアン）
+    // 床の四隅と、奥側の人の頭の高さが収まるように
     const pts = [];
-    [0, worldW].forEach((x) => [0.3, worldH].forEach((z) => [0, 3.2].forEach((y) => pts.push(new THREE.Vector3(x, y, z)))));
-    let lo = 5, hi = 120;
-    for (let i = 0; i < 26; i++) {
-      const d = (lo + hi) / 2;
+    [x0, x1].forEach((x) => { pts.push(new THREE.Vector3(x, 0, z0), new THREE.Vector3(x, 0, z1), new THREE.Vector3(x, 3.4, z0), new THREE.Vector3(x, 2.6, z1)); });
+    let cx = (x0 + x1) / 2, cz = (z0 + z1) / 2;
+    const place = (d) => {
       camera.position.set(cx, Math.sin(pitch) * d, cz + Math.cos(pitch) * d);
       camera.lookAt(cx, 0, cz);
       camera.updateProjectionMatrix(); camera.updateMatrixWorld();
-      const ok = pts.every((p) => { const v = p.clone().project(camera); return Math.abs(v.x) <= 0.97 && Math.abs(v.y) <= 0.97; });
-      if (ok) hi = d; else lo = d;
+    };
+    for (let pass = 0; pass < 4; pass++) {
+      let lo = 3, hi = 150;
+      for (let i = 0; i < 28; i++) {
+        const d = (lo + hi) / 2; place(d);
+        const ok = pts.every((p) => { const q = p.clone().project(camera); return Math.abs(q.x) <= 0.99 && Math.abs(q.y) <= 0.99; });
+        if (ok) hi = d; else lo = d;
+      }
+      place(hi);
+      // 上下の余白が均等になるよう注視点をずらす
+      const ys = pts.map((p) => p.clone().project(camera).y);
+      const mid = (Math.max(...ys) + Math.min(...ys)) / 2;
+      if (Math.abs(mid) < 0.01) break;
+      cz -= mid * (z1 - z0) * 0.5;
     }
-    const d = hi;
-    camera.position.set(cx, Math.sin(pitch) * d, cz + Math.cos(pitch) * d);
-    camera.lookAt(cx, 0, cz);
-    camera.updateProjectionMatrix();
   }
+  function setView(v) { VIEW = v; fitCamera(); }
 
   // ---------- 料理・ジョッキ（リアル志向） ----------
   let FT = null; // 料理用テクスチャ
@@ -729,7 +739,7 @@
   }
 
   window.Scene3D = {
-    init, build, fitCamera, syncTable, syncPerson, beginFrame, endFrame, render, project,
+    init, build, fitCamera, setView, syncTable, syncPerson, beginFrame, endFrame, render, project,
     TABLE_H, BENCH_H,
   };
 })();

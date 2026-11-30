@@ -71,6 +71,7 @@
     [190, 455].forEach((y, r) => [355, 550, 745].forEach((x, c) => tables.push(makeTable(r * 3 + c + 1, x, y, { x: x - 98, y }))));
     return {
       W: 960, H: 640, tables, door, bar: 'left',
+      view: { x0: 135, x1: 935, y0: 70, y1: 548 }, // カメラに映す範囲
       staffHome: [200, 280, 370, 450].map((y) => ({ x: 165, y })),
       queue: [0, 1, 2, 3].map((i) => ({ x: 900, y: 110 + i * 62 })),
       route: (f, to) => [{ x: f.x, y: AY }, { x: to.x, y: AY }, { x: to.x, y: to.y }],
@@ -93,6 +94,7 @@
     const gapY = (p, tb) => (p.y < tb.y ? tb.y - 78 - 48 : tb.y + 78 + 48);
     return {
       W: 600, H: 900, tables, door, bar: 'bottom',
+      view: { x0: 92, x1: 588, y0: 75, y1: 840 },
       staffHome: [140, 220, 380, 460].map((x) => ({ x, y: 820 })),
       queue: [0, 1, 2, 3].map((i) => ({ x: QX, y: 110 + i * 62 })),
       route: (f, to) => [{ x: AX, y: f.y }, { x: AX, y: to.y }, { x: to.x, y: to.y }],
@@ -116,7 +118,7 @@
     W = L.W; H = L.H; TABLES = L.tables; STAFF_HOME = L.staffHome; QUEUE_SPOTS = L.queue; DOOR = L.door;
     document.documentElement.style.setProperty('--ar', String(W / H));
     document.body.classList.toggle('portrait', p);
-    if (has3D) Scene3D.build(L);
+    if (has3D) { Scene3D.build(L); Scene3D.setView(L.view); }
     resizeCanvases();
     return true;
   }
@@ -161,6 +163,35 @@
     }
     e.moving = e.path.length > 0;
     return !e.moving;
+  }
+
+  // 客の歩行：出発をずらし、同じ向きに歩く前の人に近づきすぎたら待つ（重なって歩かない）
+  const WALK_GAP = 0.45;   // 秒：連れ同士の出発間隔
+  const PERSONAL = 26;     // px：前の人との間隔
+  function walk(c, dt, speed) {
+    if (c.delay > 0) { c.delay -= dt; c.moving = false; return false; }
+    if (!c.path.length) { c.moving = false; return true; }
+    const p = c.path[0];
+    const dx = p.x - c.x, dy = p.y - c.y, d = Math.hypot(dx, dy) || 1;
+    const ux = dx / d, uy = dy / d;
+    let block = false;
+    if (c.push > 0) c.push -= dt; // 詰まったときは少しの間すり抜ける（立ち往生しない）
+    else {
+      for (const o of S.customers) {
+        if (o === c || o.state === 'seated' || o.state === 'done' || o.state === 'gone') continue;
+        if (o.state === 'queue' && !o.path.length) continue; // 行列で立ち止まっている人は避けない
+        const ox = o.x - c.x, oy = o.y - c.y, od = Math.hypot(ox, oy);
+        if (od > PERSONAL || od < 0.01) continue;
+        if ((ox * ux + oy * uy) / od > 0.55) { block = true; break; } // 進行方向の前にいる
+      }
+    }
+    if (block) {
+      c.blocked += dt; c.moving = false;
+      if (c.blocked > 1.2) { c.blocked = 0; c.push = 0.6; }
+      return false;
+    }
+    c.blocked = 0;
+    return stepPath(c, dt, speed);
   }
 
   // ===== 演出 =====
@@ -381,7 +412,7 @@
         // ジョッキ：hasBeer/level(1→0)。最初は勢いよく飲み、1杯ごとにペースが落ちる
         hasBeer: false, level: 0, pace: 1, drunk: 0, maxBeers: rand(3, 4.5),
         thirst: 0, thirstMax: 1, biteTimer: rand(1, 2), spent: 0, angry: false,
-        look: makeLook(),
+        look: makeLook(), delay: i * WALK_GAP * 0.8, blocked: 0, push: 0,
       };
       g.members.push(c); S.customers.push(c);
     }
@@ -404,6 +435,7 @@
       const seat = tb.seats[i];
       seat.cust = c; c.seat = seat; c.table = tb; c.state = 'walkIn';
       c.path = L.enter(c, seat, tb);
+      c.delay = i * WALK_GAP; // 一列になって歩く
     });
   }
   function clearDishes(tb) {
@@ -415,9 +447,10 @@
     tb.group = null; tb.wantsCheck = false; tb.bill = 0; tb.checkBy = null;
     tb.seats.forEach((s) => { s.cust = null; });
   }
-  function leave(c) {
+  function leave(c, order = 0) {
     if (c.seat) c.seat.cust = null;
     c.state = 'leaving';
+    c.delay = (order || 0) * WALK_GAP; // 連れ同士は少しずつずらして席を立つ
     c.path = c.table ? L.exit(c, c.table) : [{ x: DOOR.x, y: DOOR.y - 50 }];
   }
   function waitForBeer(c, first) {
@@ -648,7 +681,8 @@
     S.sales += total; S.guests += guests; S.stats.paid++;
     floatText(tb.x, tb.y, `+${total}€` + (tip ? t('tip', { n: tip }) : ''), '#ffe066', 22, 3.4);
     Sound.coin();
-    tb.seats.forEach((seat) => { if (seat.cust) leave(seat.cust); });
+    let order = 0;
+    tb.seats.forEach((seat) => { if (seat.cust) leave(seat.cust, order++); });
     freeTable(tb);
     clearDishes(tb); // 会計のついでにテーブルを片付ける
   }
@@ -716,16 +750,16 @@
     // 客
     for (const c of S.customers) {
       switch (c.state) {
-        case 'queue': stepPath(c, dt, CUST_SPEED); break;
+        case 'queue': walk(c, dt, CUST_SPEED); break;
         case 'walkIn':
-          if (stepPath(c, dt, CUST_SPEED)) {
+          if (walk(c, dt, CUST_SPEED)) {
             c.state = 'seated';
             if (c.table.beerStock > 0) { c.table.beerStock--; giveBeer(c); } else waitForBeer(c, true);
           }
           break;
         case 'seated': updateSeated(c, dt); break;
         case 'leaving':
-          if (stepPath(c, dt, CUST_SPEED * 1.2)) c.state = 'gone';
+          if (walk(c, dt, CUST_SPEED * 1.2)) c.state = 'gone';
           break;
       }
     }
@@ -746,7 +780,7 @@
           floatText(tb.x, tb.y, t('dineDash', { n: tb.bill }), '#ff6b5b', 18, 3.4);
           Sound.angry();
           if (tb.checkBy) release(tb.checkBy);
-          seated.forEach((c) => { c.angry = true; leave(c); });
+          seated.forEach((c, i) => { c.angry = true; leave(c, i); });
           freeTable(tb);
         }
       }
