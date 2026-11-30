@@ -27,6 +27,7 @@
   const QUEUE_PATIENCE = 35;    // 秒：入口で席を待てる時間
   const ROAM_IDLE = 3;          // 秒：届け先がないときに店内を回ってから戻るまで
   const SERVE_TIME = 0.3;       // 秒：1つ置く時間
+  const PREP_TIME = { beer: 1.4, potato: 0.9, sausage: 0.9 }; // 秒：カウンターに出してから持っていくまで
   const PACE_DECAY = 0.8;       // 1杯飲むごとにペースが落ちる
   const PACE_DONE = 0.45;       // これを下回ると「もう頼まない」
   const PACE_MAX = 1.15;
@@ -247,6 +248,12 @@
         src.start(t0, Math.random() * 0.5); src.stop(t0 + dur + 0.02);
       } catch (_) { /* ignore */ }
     },
+    // カウンターで注ぐ（ビール）／皿を出す（料理）
+    counter(item) {
+      if (item === 'beer') { this.noise(0.12, 'bandpass', 1800, 0.05, 0, 1.5); this.tone(2600, 0.06, 'triangle', 0.012, 0.08); }
+      else { this.tone(260, 0.06, 'sine', 0.1); this.noise(0.05, 'bandpass', 900, 0.1, 0, 2); }
+    },
+    pickup() { this.tone(660, 0.05, 'triangle', 0.04); this.tone(990, 0.07, 'triangle', 0.035, 0.05); },
     // ジョッキを置く「ゴトン」＋ガラスの響き（置いた数だけ少しずつずらして鳴らす）
     mugDown(n) {
       for (let i = 0; i < Math.min(n, 6); i++) {
@@ -523,7 +530,8 @@
     const home = STAFF_HOME[slot];
     S.staff.push({
       slot, item, count: ITEMS[item].carry, x: home.x, y: home.y, home, path: [], moving: false,
-      state: 'seek', target: null, planned: 0, job: null, idle: 0, timer: 0, roamIdx: randi(0, 5), bob: slot,
+      state: item === 'check' ? 'seek' : 'prep', target: null, planned: 0, job: null, idle: 0, timer: 0, roamIdx: randi(0, 5), bob: slot,
+      prep: PREP_TIME[item] || 0, prepMax: PREP_TIME[item] || 1, shown: 0,
     });
     Sound.send();
     if (navigator.vibrate) { try { navigator.vibrate(15); } catch (_) { /* ignore */ } }
@@ -632,6 +640,15 @@
   }
   function updateStaff(s, dt) {
     switch (s.state) {
+      // カウンターにビールを注ぐ／料理を出す → 取って出発
+      case 'prep': {
+        s.prep -= dt;
+        const p = 1 - Math.max(0, s.prep) / s.prepMax;
+        const shown = Math.min(s.count, Math.ceil(p / 0.85 * s.count));
+        if (shown > s.shown) { s.shown = shown; Sound.counter(s.item); }
+        if (s.prep <= 0) { s.state = 'seek'; Sound.pickup(); }
+        break;
+      }
       case 'seek': {
         if (s.count <= 0) { goHome(s); break; }
         const tb = findTarget(s);
@@ -893,8 +910,8 @@
       if (s) {
         let tray = null;
         if (s.item === 'check') tray = s.job === 'check' ? { item: 'check', count: 1 } : null;
-        else if (s.count > 0) tray = { item: s.item, count: s.count };
-        Scene3D.syncPerson(s, STAFF_LOOKS[i], { tray, mood: 'happy' }, S.time);
+        else if (s.count > 0 && s.state !== 'prep') tray = { item: s.item, count: s.count };
+        Scene3D.syncPerson(s, STAFF_LOOKS[i], { tray, mood: 'happy', faceCounter: s.state === 'prep' }, S.time);
       } else {
         const h = STAFF_HOME[i];
         const idle = idleStaff[i] || (idleStaff[i] = { x: h.x, y: h.y, moving: false, bob: i });
@@ -902,6 +919,7 @@
         Scene3D.syncPerson(idle, STAFF_LOOKS[i], { faceZ: 1, mood: null }, S.time);
       }
     }
+    Scene3D.syncCounter(S.staff.filter((s) => s.state === 'prep').map((s) => ({ x: s.home.x, y: s.home.y, item: s.item, shown: s.shown })));
     Scene3D.endFrame();
     Scene3D.render();
   }
@@ -948,7 +966,7 @@
     }
     // スタッフの持ち数
     for (const s of S.staff) {
-      if (s.item === 'check' || s.count <= 0) continue;
+      if (s.item === 'check' || s.count <= 0 || s.state === 'prep') continue;
       const p = P(s.x, s.y, 4.4);
       octx.fillStyle = 'rgba(0,0,0,.75)'; roundRect(octx, p.x - 16 * k, p.y - 10 * k, 32 * k, 20 * k, 9 * k); octx.fill();
       octx.fillStyle = '#fff'; octx.font = `bold ${13 * k}px sans-serif`; octx.textAlign = 'center'; octx.textBaseline = 'middle';

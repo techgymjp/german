@@ -118,6 +118,7 @@
   }
 
   const FOOD_SCALE = 1.25; // 料理を大きめに見せる
+  let COUNTER = null, counterGroup = null, counterSig = '';
   let ENV = null;
   function clearScene() {
     tableViews.clear(); peopleViews.clear();
@@ -197,13 +198,16 @@
       const top = mesh(new THREE.BoxGeometry(1.4, 0.12, worldH - 1.2), mat('#8c5427', { roughness: 0.4 })); top.position.set(2.65, 2.36, worldH / 2 + 0.6); roomGroup.add(top);
       for (let z = 3; z < worldH; z += 3.2) keg(0.9, 3.1, z, Math.PI / 2);
       for (let z = 3.5; z < worldH - 1; z += 4) addTap(2.65, 2.42, z);
+      COUNTER = { axis: 'z', at: 2.65, top: 2.42 };
     } else {
       const bz = (L.H - 58) * K;
       const counter = mesh(new THREE.BoxGeometry(worldW, 1.6, 0.9), mat('#6b3f1d')); counter.position.set(worldW / 2, 0.8, bz + 0.45); roomGroup.add(counter);
       const top = mesh(new THREE.BoxGeometry(worldW, 0.12, 1.2), mat('#8c5427', { roughness: 0.4 })); top.position.set(worldW / 2, 1.66, bz + 0.45); roomGroup.add(top);
       for (let x = 2; x < worldW - 1; x += 3.7) addTap(x, 1.72, bz + 0.45);
       for (let z = 3.5; z < worldH - 3; z += 6) keg(0.9, 0.62, z, Math.PI / 2);
+      COUNTER = { axis: 'x', at: bz + 0.45, top: 1.72 };
     }
+    counterGroup = new THREE.Group(); scene.add(counterGroup); counterSig = '';
     // テーブル
     for (const tb of L.tables) tableViews.set(tb, makeTableView(tb));
     fitCamera();
@@ -680,6 +684,7 @@
     u.last = { x, z };
     let heading = u.heading || 0;
     if (st.faceZ !== undefined && !ent.moving) heading = st.faceZ > 0 ? 0 : Math.PI;
+    if (st.faceCounter && !ent.moving && COUNTER) heading = COUNTER.axis === 'z' ? -Math.PI / 2 : 0;
     root.rotation.y += ((((heading - root.rotation.y) % (Math.PI * 2)) + Math.PI * 3) % (Math.PI * 2) - Math.PI) * 0.25;
     // 姿勢
     const walkT = time * 9 + (ent.bob || 0);
@@ -738,8 +743,34 @@
     return { x: (v.x + 1) / 2 * canvas.clientWidth, y: (1 - v.y) / 2 * canvas.clientHeight, visible: v.z < 1 };
   }
 
+  // カウンターに出した料理・ビール（スタッフが取りに来る）
+  // list: [{ x, y (px: スタッフの立ち位置), item, shown }]
+  function syncCounter(list) {
+    if (!counterGroup || !COUNTER) return;
+    const sig = JSON.stringify(list.map((c) => [c.x, c.y, c.item, c.shown]));
+    if (sig === counterSig) return;
+    counterSig = sig;
+    while (counterGroup.children.length) counterGroup.remove(counterGroup.children[0]);
+    for (const c of list) {
+      const along = (COUNTER.axis === 'z' ? c.y : c.x) * K; // カウンターに沿った位置
+      for (let i = 0; i < c.shown; i++) {
+        let o, off, side;
+        if (c.item === 'beer') { // 4本×2列に並べる
+          o = makeMug(0.85);
+          off = ((i % 4) - 1.5) * 0.42; side = i < 4 ? -0.22 : 0.22;
+        } else {
+          o = makePlate(c.item, 5, 5, 31 + i); o.scale.setScalar(0.55);
+          off = (i - 1) * 0.78; side = 0;
+        }
+        if (COUNTER.axis === 'z') o.position.set(COUNTER.at + side, COUNTER.top, along + off);
+        else o.position.set(along + off, COUNTER.top, COUNTER.at + side);
+        counterGroup.add(o);
+      }
+    }
+  }
+
   window.Scene3D = {
-    init, build, fitCamera, setView, syncTable, syncPerson, beginFrame, endFrame, render, project,
+    init, build, fitCamera, setView, syncTable, syncCounter, syncPerson, beginFrame, endFrame, render, project,
     TABLE_H, BENCH_H,
   };
 })();
