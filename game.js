@@ -2,7 +2,7 @@
 /*
  * オクトーバーフェスト — ドイツのビアパブを舞台にした接客ゲーム（3D）
  * - 4人掛けの大テーブルが6卓。客は2〜4人組で次々にやってくる
- * - ボタン（ビール/ジャーマンポテト/ソーセージ/人）でスタッフを送り出す（同時に4人まで）
+ * - ボタン（ビール/ジャーマンポテト/ソーセージ/人）でスタッフを送り出す（同時に6人まで）
  * - 客は注文しない。来たものを飲み食いする。ジョッキが空いた客にビールを出せば飲む
  * - 空いたジョッキはテーブルに溜まり、空いた皿は下げないと新しい料理を置けない
  * - 「人」ボタンのスタッフは会計が最優先。手が空いたら空き皿・進まない皿・空きジョッキを下げる
@@ -10,7 +10,7 @@
  */
 (() => {
   // ===== 設定（バランス調整用） =====
-  const MAX_STAFF = 4;
+  const MAX_STAFF = 6;
   const GAME_TIME = 180;        // 秒：持ち時間3分で閉店
   const TREND_MIN = 25, TREND_MAX = 45; // 秒：ソーセージ/ポテトの流行が切り替わる間隔
   const ITEMS = {
@@ -73,7 +73,7 @@
     return {
       W: 960, H: 640, tables, door, bar: 'left',
       view: { x0: 135, x1: 935, y0: 70, y1: 548 }, // カメラに映す範囲
-      staffHome: [200, 280, 370, 450].map((y) => ({ x: 165, y })),
+      staffHome: [160, 232, 304, 376, 448, 520].map((y) => ({ x: 165, y })),
       queue: [0, 1, 2, 3].map((i) => ({ x: 900, y: 110 + i * 62 })),
       route: (f, to) => [{ x: f.x, y: AY }, { x: to.x, y: AY }, { x: to.x, y: to.y }],
       dist: (f, to) => Math.abs(to.x - f.x) + Math.abs(AY - f.y) + Math.abs(to.y - AY),
@@ -96,7 +96,7 @@
     return {
       W: 600, H: 900, tables, door, bar: 'bottom',
       view: { x0: 92, x1: 588, y0: 75, y1: 840 },
-      staffHome: [140, 220, 380, 460].map((x) => ({ x, y: 820 })),
+      staffHome: [125, 180, 235, 365, 420, 475].map((x) => ({ x, y: 820 })),
       queue: [0, 1, 2, 3].map((i) => ({ x: QX, y: 110 + i * 62 })),
       route: (f, to) => [{ x: AX, y: f.y }, { x: AX, y: to.y }, { x: to.x, y: to.y }],
       dist: (f, to) => Math.abs(AX - f.x) + Math.abs(to.y - f.y) + Math.abs(to.x - AX),
@@ -395,6 +395,8 @@
     { outfit: 'trachten', fem: false, skin: '#eab98d', hair: '#5a3417', hairStyle: 'short', check: '#2a6fb5', blinkSeed: 2 },
     { outfit: 'dirndl', fem: true, skin: '#c98e5f', hair: '#1c1c1c', hairStyle: 'bun', dirndl: '#8c1c2b', apron: '#ffffff', blinkSeed: 3 },
     { outfit: 'trachten', fem: false, skin: '#fbe0c8', hair: '#b0472a', hairStyle: 'curly', check: '#c0392b', beard: 'mustache', blinkSeed: 4 },
+    { outfit: 'dirndl', fem: true, skin: '#eab98d', hair: '#7a4a21', hairStyle: 'long', dirndl: '#2a4f8f', apron: '#ffffff', blinkSeed: 5 },
+    { outfit: 'trachten', fem: false, skin: '#8d5a3b', hair: '#1c1c1c', hairStyle: 'short', check: '#2e8b57', beard: 'full', blinkSeed: 6 },
   ];
 
   // ===== テーブルの状態 =====

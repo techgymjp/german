@@ -757,7 +757,7 @@
         let o, off, side;
         if (c.item === 'beer') { // 4本×2列に並べる
           o = makeMug(0.85);
-          off = ((i % 4) - 1.5) * 0.42; side = i < 4 ? -0.22 : 0.22;
+          off = ((i % 4) - 1.5) * 0.34; side = i < 4 ? -0.2 : 0.2;
         } else {
           o = makePlate(c.item, 5, 5, 31 + i); o.scale.setScalar(0.55);
           off = (i - 1) * 0.78; side = 0;
