@@ -1,0 +1,27 @@
+<ja-JP>
+オクトーバーフェスト、開店です！
+・ドイツのビアホールで3分間の接客ラッシュ
+・ビール8杯、ソーセージとジャーマンポテト3皿ずつを運んで、会計まで導こう
+・流行りの料理を読んで出すとビールが進み、チップも増える
+・うまく回せば人気が上がり、行列のできる店に
+・日替わり営業で、誰が遊んでも同じお客さんが来る
+・日本語・英語・ドイツ語に対応
+</ja-JP>
+<en-US>
+Oktoberfest is open!
+- A 3-minute rush in a German beer hall
+- Carry 8 beers or 3 plates of sausages and German potatoes, then take the bill
+- Serve the dish in demand to speed up the beer and earn bigger tips
+- Serve well and your popularity grows until a queue forms at the door
+- Daily shift: everyone gets the same guests each day
+- Japanese, English and German
+</en-US>
+<de-DE>
+Die Bierstube hat geöffnet!
+- 3 Minuten Ansturm in der bayerischen Bierstube
+- 8 Maß oder 3 Teller Würstl und Bratkartoffeln servieren, dann kassieren
+- Das gefragte Gericht bringt das Bier in Schwung und mehr Trinkgeld
+- Gut bedient steigt die Beliebtheit, bis sich eine Schlange bildet
+- Tagesschicht: Jeden Tag kommen für alle dieselben Gäste
+- Japanisch, Englisch und Deutsch
+</de-DE>
