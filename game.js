@@ -36,15 +36,17 @@
   const PLATE_BITES = 5;        // 1皿を何口で食べきるか
   const STALE_TIME = 12;        // 秒：この間だれも手をつけない皿は「進んでいない皿」
   const TABLE_CAP = 8;          // テーブルに置けるジョッキの数（料理は別に1皿まで）
-  const BITE_GOOD = { pace: 0.1, beers: 0.25, every: [2, 3] };   // 流行中の料理：よく食べ、ビールが捗る
-  const BITE_MEH  = { pace: 0.03, beers: 0.05, every: [7, 9] };  // 流行外の料理：あまり手が伸びない
+  const BITE_GOOD = { pace: 0.12, beers: 0, every: [2, 3] };   // 流行中の料理：よく食べ、ビールが捗る（長居はしない）
+  const BITE_MEH  = { pace: 0.03, beers: 0, every: [7, 9] };   // 流行外の料理：あまり手が伸びない
+  const TIP_PER_GOOD_BITE = 0.02, TIP_FOOD_MAX = 0.25; // 流行の料理を食べたテーブルはチップが増える
   const SPAWN_FIRST = 1.0;      // 秒：開店直後の来店間隔
   const SPAWN_MIN = 7.5, SPAWN_MAX = 11.5; // 秒：人気100%のときの来店間隔（席の回転とほぼ釣り合う）
   // 人気：裁きが上手いほど上がり、客がどんどん来て行列ができる。下手だと客足が遠のく
   const POP_MIN = 0.5, POP_MAX = 1.8;
   // 店員の疲れ：出ている間は減り、バーで休むと回復。疲れるほど歩くのも注ぐのも遅くなる（連打すると全員へとへと）
   const STAMINA = { drainPerSec: 0.012, perTrip: 0.05, restPerSec: 0.1, minSpeed: 0.6 };
-  const POP = { paid: 0.04, fastTip: 0.08, angry: -0.1, dine: -0.15, queueGiveUp: -0.05 };
+  const POP = { paid: 0.04, fastTip: 0.08, angry: -0.1, dine: -0.3, queueGiveUp: -0.05 };
+  const DINE_COST = 0.4;        // 食い逃げ：出した飲み物・料理の材料費（代金の4割）もロスになる
 
   const SHIRTS = ['#e9573f', '#3bafda', '#8cc152', '#f6bb42', '#967adc', '#d770ad', '#37bc9b', '#ffffff', '#434a54'];
   const SKINS = ['#f6d1ad', '#eab98d', '#c98e5f', '#8d5a3b', '#fbe0c8'];
@@ -120,12 +122,29 @@
       },
     };
   }
+  // 画面の向きでレイアウトの距離が違っても、移動にかかる時間は同じにする（縦横で有利不利が出ないように）
+  const pathLen = (start, pts) => pts.reduce((a, p) => { const d = Math.hypot(p.x - a.p.x, p.y - a.p.y); return { p, d: a.d + d }; }, { p: start, d: 0 }).d;
+  function travelStats(Lx) {
+    let st = 0, sn = 0, cu = 0, cn = 0;
+    // スタッフ：バー→テーブルと、テーブル→テーブル（配って回る）の経路の長さを同じ重みで平均
+    Lx.staffHome.forEach((h) => Lx.tables.forEach((tb) => { st += Lx.dist(h, tb.service); sn++; }));
+    let tt = 0, tn = 0;
+    Lx.tables.forEach((a) => Lx.tables.forEach((b) => { if (a !== b) { tt += Lx.dist(a.service, b.service); tn++; } }));
+    st = (st / sn + tt / tn) / 2; sn = 1;
+    const q = Lx.queue[0];
+    Lx.tables.forEach((tb) => tb.seats.forEach((seat) => { cu += pathLen(q, Lx.enter({ x: q.x, y: q.y }, seat, tb)); cn++; }));
+    return { staff: st / sn, cust: cu / cn };
+  }
+  let SPD = { staff: 1, cust: 1 }, REF_TRAVEL = null;
   const wantPortrait = () => window.innerHeight > window.innerWidth * 1.05;
   function applyLayout(force) {
     const p = wantPortrait();
     if (L && p === PORTRAIT && !force) return false;
     PORTRAIT = p;
     L = p ? portraitLayout() : landscapeLayout();
+    if (!REF_TRAVEL) REF_TRAVEL = travelStats(landscapeLayout());
+    const tv = travelStats(L);
+    SPD = { staff: tv.staff / REF_TRAVEL.staff, cust: tv.cust / REF_TRAVEL.cust };
     W = L.W; H = L.H; TABLES = L.tables; STAFF_HOME = L.staffHome; QUEUE_SPOTS = L.queue; DOOR = L.door;
     document.documentElement.style.setProperty('--ar', String(W / H));
     document.body.classList.toggle('portrait', p);
@@ -562,7 +581,7 @@
   function seatGroup(g, tb) {
     // 先に置いてあった料理はそのまま。料金はこの客の伝票へ
     tb.group = g; g.table = tb; tb.wantsCheck = false; tb.checkBy = null;
-    tb.bill = tb.preBill; tb.preBill = 0;
+    tb.bill = tb.preBill; tb.preBill = 0; tb.goodBites = 0;
     g.members.forEach((c, i) => {
       const seat = tb.seats[i];
       seat.cust = c; c.seat = seat; c.table = tb; c.state = 'walkIn';
@@ -645,6 +664,7 @@
       const plate = live.find((p) => p.item === S.trend) || live[0];
       if (!plate) { c.biteTimer = 1; return; }
       const good = plate.item === S.trend;
+      if (good) tb.goodBites = (tb.goodBites || 0) + 1;
       const b = good ? BITE_GOOD : BITE_MEH;
       plate.bites--; plate.lastBite = S.time;
       const bite = ITEMS[plate.item].price / plate.max;
@@ -814,7 +834,7 @@
       case 'roam':
         s.idle += dt;
         if (findTarget(s)) { s.path = []; s.state = 'seek'; break; }
-        if (stepPath(s, dt, STAFF_SPEED * vigor(s))) s.state = 'seek';
+        if (stepPath(s, dt, STAFF_SPEED * SPD.staff * vigor(s))) s.state = 'seek';
         break;
       case 'go': {
         const tb = s.target;
@@ -822,7 +842,7 @@
         if (invalid) { release(s); s.state = 'seek'; break; }
         // 片付けに向かう途中で会計待ちが出たら、そちらを優先
         if (s.job === 'clear' && TABLES.some((x) => x.wantsCheck && !x.checkBy)) { release(s); s.state = 'seek'; break; }
-        if (stepPath(s, dt, STAFF_SPEED * vigor(s))) {
+        if (stepPath(s, dt, STAFF_SPEED * SPD.staff * vigor(s))) {
           const n = deliver(s, tb);
           release(s);
           s.state = 'serve'; s.timer = SERVE_TIME * Math.max(1, Math.min(n, 4));
@@ -835,7 +855,7 @@
         break;
       case 'return':
         if (s.count > 0 && findTarget(s)) { s.state = 'seek'; s.idle = 0; break; }
-        if (stepPath(s, dt, STAFF_SPEED * vigor(s))) {
+        if (stepPath(s, dt, STAFF_SPEED * SPD.staff * vigor(s))) {
           s.state = 'gone';
           // 配りきれずに持ち帰った分はロス
           if (s.item !== 'check' && s.count > 0) addWaste(s.count * WASTE[s.item], s.x, s.y);
@@ -846,7 +866,7 @@
   function collectCheck(tb) {
     if (!tb.group || !tb.wantsCheck) return;
     const tipRate = Math.max(0, tb.checkPat / tb.checkMax);
-    const tip = Math.round(tb.bill * 0.25 * tipRate);
+    const tip = Math.round(tb.bill * (0.25 + Math.min(TIP_FOOD_MAX, (tb.goodBites || 0) * TIP_PER_GOOD_BITE)) * tipRate);
     tb.bill = Math.round(tb.bill);
     const total = tb.bill + tip;
     const guests = tb.seats.filter((seat) => seat.cust).length;
@@ -943,9 +963,9 @@
     // 客
     for (const c of S.customers) {
       switch (c.state) {
-        case 'queue': walk(c, dt, CUST_SPEED); break;
+        case 'queue': walk(c, dt, CUST_SPEED * SPD.cust); break;
         case 'walkIn':
-          if (walk(c, dt, CUST_SPEED)) {
+          if (walk(c, dt, CUST_SPEED * SPD.cust)) {
             c.state = 'seated';
             if (c.table.beerStock > 0) { takeStock(c.table); giveBeer(c); } else waitForBeer(c, true);
           }
@@ -953,7 +973,7 @@
         case 'seated': updateSeated(c, dt); break;
         case 'leaving':
           // 怒った客はずかずかと早足で帰り、出口でドアをバタン！
-          if (walk(c, dt, CUST_SPEED * (c.angry ? 1.6 : 1.2))) {
+          if (walk(c, dt, CUST_SPEED * SPD.cust * (c.angry ? 1.6 : 1.2))) {
             c.state = 'gone';
             if (c.angry && S.time - lastSlam > 0.6) { lastSlam = S.time; Sound.doorSlam(); S.flash = Math.max(S.flash, 0.25); }
           }
@@ -975,6 +995,7 @@
         if (tb.checkPat <= 0) {
           S.stats.angry += seated.length; S.stats.dine++; S.stats.why.dine += seated.length;
           addPop(POP.dine);
+          addWaste(Math.round(tb.bill * DINE_COST), tb.x + 40, tb.y);
           floatText(tb.x, tb.y, t('dineDash', { n: Math.round(tb.bill) }), '#ff5040', 22, 3.6, true);
           toast(t('whyDine', { n: tb.id }));
           angryFx();
@@ -1036,7 +1057,8 @@
   function loadBest(day) {
     try {
       const b = JSON.parse(localStorage.getItem(bestKey(day)) || '{}');
-      return { sales: Number.isFinite(+b.sales) && b.sales !== undefined ? +b.sales : (day ? -Infinity : 0), guests: +b.guests || 0, played: b.sales !== undefined };
+      // ベストの初期値は0€（ロスで売上がマイナスでも、ベストはマイナスにしない）
+      return { sales: Math.max(0, +b.sales || 0), guests: +b.guests || 0, played: b.sales !== undefined };
     } catch (_) { return { sales: 0, guests: 0, played: false }; }
   }
   function saveBest(b, day) { try { localStorage.setItem(bestKey(day), JSON.stringify(b)); } catch (_) { /* ignore */ } }
@@ -1327,9 +1349,9 @@
 
   // テスト用フック
   window.__game = {
-    get state() { return S; }, get TABLES() { return TABLES; }, get portrait() { return PORTRAIT; },
+    get state() { return S; }, get TABLES() { return TABLES; }, get portrait() { return PORTRAIT; }, get spd() { return SPD; },
     dispatch, ITEMS, step: (dt) => update(dt),
-    setDay: (k) => { forcedDay = k; }, buildDay,
+    setDay: (k) => { forcedDay = k; }, buildDay, start: () => startGame(),
   };
 
   S = newState();
