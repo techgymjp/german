@@ -105,6 +105,7 @@ body.game-page { overscroll-behavior: none; height: 100dvh; overflow: hidden; }
 .card .logo { font-size: 44px; line-height: 1; margin-top: 14px; display: flex; justify-content: center; align-items: center; gap: 6px; }
 .card .logo img { width: 52px; height: 52px; }
 .card .tagline { font-size: 16px; }
+.card .day-badge { display: inline-block; margin: 4px 0 0; background: #2a7fd4; color: #fff; border-radius: 20px; padding: 3px 14px; font-size: 14px; font-weight: bold; }
 .card button.primary {
   display: block; width: 100%; margin: 14px 0 0; background: var(--red); color: #fff; border: 0; border-radius: 30px;
   padding: 14px 28px; font-size: 19px; font-weight: bold; cursor: pointer; box-shadow: 0 4px 0 #8f2a20;

@@ -144,18 +144,54 @@
       timeLeft: GAME_TIME, sales: 0, guests: 0,
       time: 0, paused: false, running: false,
       customers: [], queue: [], staff: [], effects: [],
-      spawnTimer: 0, groupsCome: 0, trend: 'sausage', trendTimer: 0,
+      groupsCome: 0, trend: 'sausage', dayKey: '', plan: null, nextGroup: 0, trendIdx: 0,
       stats: { served: 0, angry: 0, paid: 0, dine: 0, waste: 0 },
     };
   }
 
-  const rand = (a, b) => a + Math.random() * (b - a);
-  const randi = (a, b) => Math.floor(rand(a, b + 1));
-  const pick = (arr) => arr[Math.floor(Math.random() * arr.length)];
-  function pickWeighted(items, weights) {
-    let r = Math.random() * weights.reduce((a, b) => a + b, 0);
+  const rand = (a, b, r = Math.random) => a + r() * (b - a);
+  const pick = (arr, r = Math.random) => arr[Math.floor(r() * arr.length)];
+  function pickWeighted(items, weights, rf = Math.random) {
+    let r = rf() * weights.reduce((a, b) => a + b, 0);
     for (let i = 0; i < items.length; i++) { r -= weights[i]; if (r <= 0) return items[i]; }
     return items[items.length - 1];
+  }
+
+  // ===== 日替わりの来店パターン =====
+  // 同じ日なら誰が遊んでも同じ「台本」：来店時刻・組の人数・見た目・飲む量・流行の切り替わり
+  function mulberry32(a) {
+    return () => {
+      a = (a + 0x6D2B79F5) | 0;
+      let x = Math.imul(a ^ (a >>> 15), 1 | a);
+      x = (x + Math.imul(x ^ (x >>> 7), 61 | x)) ^ x;
+      return ((x ^ (x >>> 14)) >>> 0) / 4294967296;
+    };
+  }
+  function hashStr(str) {
+    let h = 2166136261;
+    for (let i = 0; i < str.length; i++) { h ^= str.charCodeAt(i); h = Math.imul(h, 16777619); }
+    return h >>> 0;
+  }
+  function todayKey() {
+    const d = new Date();
+    return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+  }
+  function buildDay(key) {
+    const r = mulberry32(hashStr('oktoberfest/' + key));
+    const groups = [];
+    let tm = 0.3;
+    while (tm < GAME_TIME) {
+      const late = Math.min(1, tm / GAME_TIME);
+      const size = pickWeighted([2, 3, 4], [0.4 - 0.15 * late, 0.32, 0.28 + 0.15 * late], r);
+      const members = [];
+      for (let i = 0; i < size; i++) members.push({ look: makeLook(r), maxBeers: rand(3, 4.5, r), seed: Math.floor(r() * 4294967296) });
+      groups.push({ t: tm, members });
+      tm += groups.length < 4 ? SPAWN_FIRST : rand(SPAWN_MIN, SPAWN_MAX, r);
+    }
+    const trends = [];
+    let cur = r() < 0.5 ? 'sausage' : 'potato', at = 0;
+    while (at < GAME_TIME) { trends.push({ t: at, item: cur }); at += rand(TREND_MIN, TREND_MAX, r); cur = cur === 'sausage' ? 'potato' : 'sausage'; }
+    return { key, groups, trends };
   }
 
   function stepPath(e, dt, speed) {
@@ -379,19 +415,19 @@
   const DIRNDL_COLORS = ['#b8323a', '#2f6d4f', '#2a4f8f', '#7b3f8c', '#c0682a', '#1f2a44'];
   const APRON_COLORS = ['#f3d9e4', '#e8eef9', '#fff3c9', '#e3f1e3', '#f6e1d0'];
   const CHECKS = ['#c0392b', '#2a6fb5', '#2e8b57', '#7d3c98', '#d35400'];
-  function makeLook() {
-    const outfit = pick(OUTFITS);
-    const fem = outfit === 'dirndl' || (outfit !== 'trachten' && Math.random() < 0.4);
+  function makeLook(r = Math.random) {
+    const outfit = pick(OUTFITS, r);
+    const fem = outfit === 'dirndl' || (outfit !== 'trachten' && r() < 0.4);
     const hairStyles = fem ? ['long', 'braids', 'bun', 'long', 'curly'] : ['short', 'short', 'bald', 'curly', 'short'];
     return {
       outfit, fem,
-      skin: pick(SKINS), hair: pick(HAIRS), hairStyle: pick(hairStyles),
-      shirt: pick(SHIRTS), check: pick(CHECKS),
-      dirndl: pick(DIRNDL_COLORS), apron: pick(APRON_COLORS),
-      beard: !fem && Math.random() < 0.35 ? pick(['full', 'mustache']) : null,
-      glasses: Math.random() < 0.18,
-      hat: outfit === 'trachten' && Math.random() < 0.45 ? 'tyrol' : (outfit === 'dirndl' && Math.random() < 0.35 ? 'flowers' : null),
-      blinkSeed: Math.random() * 10,
+      skin: pick(SKINS, r), hair: pick(HAIRS, r), hairStyle: pick(hairStyles, r),
+      shirt: pick(SHIRTS, r), check: pick(CHECKS, r),
+      dirndl: pick(DIRNDL_COLORS, r), apron: pick(APRON_COLORS, r),
+      beard: !fem && r() < 0.35 ? pick(['full', 'mustache'], r) : null,
+      glasses: r() < 0.18,
+      hat: outfit === 'trachten' && r() < 0.45 ? 'tyrol' : (outfit === 'dirndl' && r() < 0.35 ? 'flowers' : null),
+      blinkSeed: r() * 10,
     };
   }
   const STAFF_LOOKS = [
@@ -414,18 +450,18 @@
   function addBill(tb, amount) { if (tb.group) tb.bill += amount; else tb.preBill += amount; }
 
   // ===== 客 =====
-  function makeGroup() {
-    const late = Math.min(1, S.time / GAME_TIME);
-    const size = pickWeighted([2, 3, 4], [0.4 - 0.15 * late, 0.32, 0.28 + 0.15 * late]);
+  function makeGroup(plan) {
     const g = { members: [], table: null, queuePat: QUEUE_PATIENCE, queueMax: QUEUE_PATIENCE, done: false };
-    for (let i = 0; i < size; i++) {
+    for (let i = 0; i < plan.members.length; i++) {
+      const m = plan.members[i];
+      const r = mulberry32(m.seed); // 客ごとの乱数（ほかの客やプレイの影響を受けない）
       const c = {
-        group: g, x: DOOR.x + rand(-8, 8), y: DOOR.y - 20, path: [], moving: false,
-        state: 'queue', seat: null, table: null, bob: Math.random() * 6,
+        group: g, x: DOOR.x + rand(-8, 8, r), y: DOOR.y - 20, path: [], moving: false,
+        state: 'queue', seat: null, table: null, bob: r() * 6, rng: r,
         // ジョッキ：hasBeer/level(1→0)。最初は勢いよく飲み、1杯ごとにペースが落ちる
-        hasBeer: false, level: 0, pace: 1, drunk: 0, maxBeers: rand(3, 4.5),
-        thirst: 0, thirstMax: 1, biteTimer: rand(1, 2), spent: 0, angry: false,
-        look: makeLook(), delay: i * WALK_GAP * 0.8, blocked: 0, push: 0,
+        hasBeer: false, level: 0, pace: 1, drunk: 0, maxBeers: m.maxBeers,
+        thirst: 0, thirstMax: 1, biteTimer: rand(1, 2, r), spent: 0, angry: false,
+        look: m.look, delay: i * WALK_GAP * 0.8, blocked: 0, push: 0,
       };
       g.members.push(c); S.customers.push(c);
     }
@@ -468,7 +504,7 @@
   }
   function waitForBeer(c, first) {
     c.hasBeer = false;
-    c.thirstMax = THIRST_PATIENCE * (first ? 1.4 : 1) * rand(0.9, 1.1);
+    c.thirstMax = THIRST_PATIENCE * (first ? 1.4 : 1) * rand(0.9, 1.1, c.rng);
     c.thirst = c.thirstMax;
   }
   function giveBeer(c) {
@@ -519,11 +555,11 @@
       plate.bites--; plate.lastBite = S.time;
       c.pace = Math.min(PACE_MAX, c.pace + b.pace);
       c.maxBeers += b.beers;
-      if (!plate.reacted || Math.random() < 0.25) {
+      if (!plate.reacted || c.rng() < 0.25) {
         plate.reacted = true;
         floatText(c.x, c.y, good ? '😋' : '🤔', '#fff', 20, 3.5);
       }
-      c.biteTimer = rand(b.every[0], b.every[1]);
+      c.biteTimer = rand(b.every[0], b.every[1], c.rng);
     }
   }
 
@@ -536,7 +572,7 @@
     const home = STAFF_HOME[slot];
     S.staff.push({
       slot, item, count: ITEMS[item].carry, x: home.x, y: home.y, home, path: [], moving: false,
-      state: item === 'check' ? 'seek' : 'prep', target: null, planned: 0, job: null, idle: 0, timer: 0, roamIdx: randi(0, 5), bob: slot,
+      state: item === 'check' ? 'seek' : 'prep', target: null, planned: 0, job: null, idle: 0, timer: 0, roamIdx: slot % TABLES.length, bob: slot,
       prep: PREP_TIME[item] || 0, prepMax: PREP_TIME[item] || 1, shown: 0,
     });
     Sound.send();
@@ -730,8 +766,10 @@
     S = newState();
     TABLES.forEach((tb) => { freeTable(tb); clearDishes(tb); tb.preBill = 0; tb.clearBy = null; });
     S.running = true;
-    S.spawnTimer = 0.3;
-    newTrend(true);
+    S.dayKey = forcedDay || todayKey();
+    S.plan = buildDay(S.dayKey);
+    S.nextGroup = 0;
+    S.trend = S.plan.trends[0].item; S.trendIdx = 0;
     hideOverlay();
     $('btn-pause').textContent = '⏸';
     Sound.open();
@@ -740,28 +778,20 @@
     toast(t('opened'));
     updateHUD();
   }
-  function spawnInterval() {
-    if (S.groupsCome < 4) return SPAWN_FIRST;
-    return rand(SPAWN_MIN, SPAWN_MAX);
-  }
-  // ソーセージがよく出る時間帯／ポテトがよく出る時間帯
-  function newTrend(first) {
-    S.trend = first ? pick(['sausage', 'potato']) : (S.trend === 'sausage' ? 'potato' : 'sausage');
-    S.trendTimer = rand(TREND_MIN, TREND_MAX);
-  }
+  let forcedDay = null; // テスト用：日付を固定する
 
   function update(dt) {
     S.time += dt;
     S.timeLeft -= dt;
     if (S.timeLeft <= 0) { S.timeLeft = 0; closeShop(); return; }
     if (S.timeLeft < 30) BGM.setTempo(160);
-    S.trendTimer -= dt;
-    if (S.trendTimer <= 0) newTrend(false);
-    // 来店（次々に来る。入口の行列が満杯のときは少し待つ）
-    S.spawnTimer -= dt;
-    if (S.spawnTimer <= 0) {
-      if (S.queue.length < QUEUE_SPOTS.length) { makeGroup(); S.groupsCome++; S.spawnTimer = spawnInterval(); }
-      else S.spawnTimer = 0.5;
+    // ソーセージがよく出る時間帯／ポテトがよく出る時間帯（その日の台本どおりに切り替わる）
+    const tr = S.plan.trends;
+    while (S.trendIdx + 1 < tr.length && S.time >= tr[S.trendIdx + 1].t) { S.trendIdx++; S.trend = tr[S.trendIdx].item; }
+    // 来店（台本の時刻になったら次の組。入口の行列が満杯のときは空くまで待つ）
+    const gs = S.plan.groups;
+    if (S.nextGroup < gs.length && S.time >= gs[S.nextGroup].t && S.queue.length < QUEUE_SPOTS.length) {
+      makeGroup(gs[S.nextGroup]); S.nextGroup++; S.groupsCome++;
     }
     // 空いたテーブルへ案内
     while (S.queue.length) {
@@ -835,11 +865,13 @@
     BGM.stop();
     const unpaid = TABLES.reduce((a, tb) => a + (tb.group ? tb.bill : 0), 0);
     const best = loadBest();
+    const day = loadBest(S.dayKey);
     const res = {
-      guests: S.guests, sales: S.sales, stats: { ...S.stats }, unpaid,
-      newSales: S.sales > best.sales && S.sales > 0, newGuests: S.guests > best.guests && S.guests > 0,
+      guests: S.guests, sales: S.sales, stats: { ...S.stats }, unpaid, dayKey: S.dayKey,
+      newSales: S.sales > day.sales && S.sales > 0, newGuests: S.guests > day.guests && S.guests > 0,
     };
     saveBest({ sales: Math.max(best.sales, S.sales), guests: Math.max(best.guests, S.guests) });
+    saveBest({ sales: Math.max(day.sales, S.sales), guests: Math.max(day.guests, S.guests) }, S.dayKey);
     Sound.open();
     showResult(res);
     updateHUD();
@@ -849,23 +881,30 @@
   let overlayView = null; // 言語切替時に描き直す
   function showOverlay(html, view) { overlayView = view || null; const o = $('overlay'); o.innerHTML = html; o.classList.add('show'); }
   function hideOverlay() { overlayView = null; $('overlay').classList.remove('show'); }
-  function loadBest() {
-    try { const b = JSON.parse(localStorage.getItem('oktoberfest-best') || '{}'); return { sales: +b.sales || 0, guests: +b.guests || 0 }; }
-    catch (_) { return { sales: 0, guests: 0 }; }
+  // ベスト記録：全期間と、日ごと（日替わりの台本ごと）
+  const bestKey = (day) => (day ? `oktoberfest-best-${day}` : 'oktoberfest-best');
+  function loadBest(day) {
+    try {
+      const b = JSON.parse(localStorage.getItem(bestKey(day)) || '{}');
+      return { sales: Number.isFinite(+b.sales) && b.sales !== undefined ? +b.sales : (day ? -Infinity : 0), guests: +b.guests || 0, played: b.sales !== undefined };
+    } catch (_) { return { sales: 0, guests: 0, played: false }; }
   }
-  function saveBest(b) { try { localStorage.setItem('oktoberfest-best', JSON.stringify(b)); } catch (_) { /* ignore */ } }
+  function saveBest(b, day) { try { localStorage.setItem(bestKey(day), JSON.stringify(b)); } catch (_) { /* ignore */ } }
+  const fmtDay = (k) => { const [y, m, d] = k.split('-'); return I18N.lang === 'ja' ? `${+m}月${+d}日` : I18N.lang === 'de' ? `${+d}.${+m}.${y}` : `${y}-${m}-${d}`; };
 
   function showResult(r) {
     const best = loadBest();
     showOverlay(`<div class="card">
       <div class="lang-switch"></div>
       <h2>${t('closed')}</h2>
+      <p class="small">📅 ${t('dayLabel', { d: fmtDay(r.dayKey) })}</p>
       <div class="result">
         <div><span>${t('resGuests')}</span><b>${r.guests}</b>${r.newGuests ? `<em>${t('newBest')}</em>` : ''}</div>
         <div><span>${t('resSales')}</span><b>${r.sales}€</b>${r.newSales ? `<em>${t('newBest')}</em>` : ''}</div>
       </div>
       <p class="small">${t('resStats', r.stats)}<br>${t('resUnpaid', { n: r.unpaid })}</p>
-      <p class="small">${t('best', { g: best.guests, s: best.sales })}</p>
+      <p class="small">${t('todayBest', { g: loadBest(r.dayKey).guests, s: loadBest(r.dayKey).sales })} ／ ${t('best', { g: best.guests, s: best.sales })}</p>
+      <p class="small">${t('sameDay')}</p>
       <button class="primary" id="ov-retry">${t('retry')}</button>
       <a class="secondary" href="howto.html">📖 ${t('howto')}</a>
     </div>`, () => showResult(r));
@@ -874,14 +913,18 @@
   }
   function showTitle() {
     const best = loadBest();
+    const today = loadBest(todayKey());
     showOverlay(`<div class="card title-card">
       <div class="lang-switch"></div>
       <div class="logo">🍺<img src="potato.svg" alt=""><img src="sausage.svg" alt=""></div>
       <h2>${t('title')}</h2>
       <p class="tagline">${t('tagline')}</p>
+      <p class="day-badge">📅 ${t('dayLabel', { d: fmtDay(todayKey()) })}</p>
       <button class="primary" id="ov-start">${t('start')}</button>
       <a class="secondary" href="howto.html">📖 ${t('howto')}</a>
+      ${today.played ? `<p class="small">${t('todayBest', { g: today.guests, s: today.sales })}</p>` : ''}
       ${best.guests || best.sales ? `<p class="small">${t('best', { g: best.guests, s: best.sales })}</p>` : ''}
+      <p class="small">${t('sameDay')}</p>
       ${has3D ? '' : `<p class="small">⚠️ ${t('no3d')}</p>`}
     </div>`, showTitle);
     mountOverlaySwitch();
@@ -1051,6 +1094,7 @@
   window.__game = {
     get state() { return S; }, get TABLES() { return TABLES; }, get portrait() { return PORTRAIT; },
     dispatch, ITEMS, step: (dt) => update(dt),
+    setDay: (k) => { forcedDay = k; }, buildDay,
   };
 
   S = newState();
