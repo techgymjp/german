@@ -61,12 +61,8 @@
         g.strokeStyle = 'rgba(90,45,15,.25)';
         for (let k = 0; k < 18; k++) { g.beginPath(); const y = k * 7 + 3; g.moveTo(0, y); g.bezierCurveTo(80, y - 3, 160, y + 4, w, y); g.stroke(); }
       }),
-      cloth: canvasTex(256, 256, (g, w, h) => { // 白いリネン（織り目とうっすらした折り目）
-        g.fillStyle = '#fbfaf6'; g.fillRect(0, 0, w, h);
-        g.strokeStyle = 'rgba(180,170,150,.12)'; g.lineWidth = 1;
-        for (let i = 0; i < w; i += 3) { g.beginPath(); g.moveTo(i, 0); g.lineTo(i, h); g.stroke(); g.beginPath(); g.moveTo(0, i); g.lineTo(w, i); g.stroke(); }
-        g.fillStyle = 'rgba(150,140,120,.08)'; g.fillRect(w / 2 - 2, 0, 4, h); g.fillRect(0, h / 2 - 2, w, 4);
-      }),
+      cloth: canvasTex(1024, 576, drawClothTop),   // バイエルン風の刺繍入りテーブルクロス
+      clothEdge: canvasTex(256, 64, drawClothEdge), // 垂れ下がった縁の刺繍の帯
       runner: canvasTex(128, 32, (g, w, h) => {
         const s = 16;
         for (let x = 0; x < w; x += s) for (let y = 0; y < h; y += s) { g.fillStyle = ((x + y) / s) % 2 ? '#ffffff' : '#3d86d6'; g.fillRect(x, y, s, s); }
@@ -92,6 +88,93 @@
         g.fillStyle = '#fbefd9'; g.font = 'bold 40px sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText('EINGANG', w / 2, h / 2 + 2);
       }),
     };
+  }
+  // ---------- 刺繍のテーブルクロス ----------
+  const LINEN = '#f3ead6';
+  function linen(g, w, h) {
+    g.fillStyle = LINEN; g.fillRect(0, 0, w, h);
+    g.strokeStyle = 'rgba(150,130,95,.10)'; g.lineWidth = 1;
+    for (let i = 0; i < Math.max(w, h); i += 3) {
+      g.beginPath(); g.moveTo(i, 0); g.lineTo(i, h); g.stroke();
+      g.beginPath(); g.moveTo(0, i); g.lineTo(w, i); g.stroke();
+    }
+  }
+  // クロスステッチ（×の糸目）
+  function xst(g, x, y, s, color) {
+    g.strokeStyle = color; g.lineWidth = Math.max(1.4, s * 0.32); g.lineCap = 'round';
+    g.beginPath(); g.moveTo(x - s / 2, y - s / 2); g.lineTo(x + s / 2, y + s / 2);
+    g.moveTo(x + s / 2, y - s / 2); g.lineTo(x - s / 2, y + s / 2); g.stroke();
+  }
+  // ピクセル模様をクロスステッチで描く
+  function motif(g, cx, cy, s, rows, colors) {
+    const h = rows.length, w = rows[0].length;
+    rows.forEach((row, j) => [...row].forEach((ch, i) => {
+      if (colors[ch]) xst(g, cx + (i - (w - 1) / 2) * s, cy + (j - (h - 1) / 2) * s, s * 0.9, colors[ch]);
+    }));
+  }
+  const RED = '#b8202a', GREEN = '#2f7a35', BLUE = '#2a6fc0', WHITE = '#ffffff', YEL = '#e8b21c', GREY = '#8d9a86';
+  const HEART = ['.rr.rr.', 'rrrrrrr', 'rrrrrrr', '.rrrrr.', '..rrr..', '...r...'];
+  const EDEL = ['...w...', '..www..', 'ww.w.ww', '.wwywww', 'ww.w.ww', '..www..', '...w...', '...g...', '..g.g..'];
+  function drawClothTop(g, w, h) {
+    linen(g, w, h);
+    const s = 9, b = 40; // 縁取りの幅
+    // 外側：赤のジグザグと緑の葉
+    for (let x = b; x < w - b; x += s) {
+      const k = Math.round((x - b) / s);
+      const zig = Math.abs((k % 8) - 4);
+      [[x, 14 + zig * s * 0.45], [x, h - 14 - zig * s * 0.45]].forEach(([px, py]) => xst(g, px, py, s * 0.85, RED));
+      if (k % 8 === 4) { xst(g, x, 30, s * 0.8, GREEN); xst(g, x, h - 30, s * 0.8, GREEN); }
+    }
+    for (let y = b; y < h - b; y += s) {
+      const k = Math.round((y - b) / s);
+      const zig = Math.abs((k % 8) - 4);
+      [[14 + zig * s * 0.45, y], [w - 14 - zig * s * 0.45, y]].forEach(([px, py]) => xst(g, px, py, s * 0.85, RED));
+      if (k % 8 === 4) { xst(g, 30, y, s * 0.8, GREEN); xst(g, w - 30, y, s * 0.8, GREEN); }
+    }
+    // 四隅のハート
+    [[b / 2 + 2, b / 2 + 2], [w - b / 2 - 2, b / 2 + 2], [b / 2 + 2, h - b / 2 - 2], [w - b / 2 - 2, h - b / 2 - 2]].forEach(([x, y]) => motif(g, x, y, 5, HEART, { r: RED }));
+    // 内側：青白の菱形ステッチの線
+    for (let x = b + 12; x < w - b - 12; x += 14) {
+      const c = (Math.round(x / 14) % 2) ? BLUE : WHITE;
+      xst(g, x, b + 8, 6, c); xst(g, x, h - b - 8, 6, c);
+    }
+    for (let y = b + 12; y < h - b - 12; y += 14) {
+      const c = (Math.round(y / 14) % 2) ? BLUE : WHITE;
+      xst(g, b + 8, y, 6, c); xst(g, w - b - 8, y, 6, c);
+    }
+    // 中央：エーデルワイスと小さなハートを控えめに散らす
+    const cols = 6, rows = 3;
+    for (let j = 0; j < rows; j++) for (let i = 0; i < cols; i++) {
+      const x = b + 60 + i * (w - 2 * b - 120) / (cols - 1) + (j % 2 ? 40 : 0);
+      const y = b + 70 + j * (h - 2 * b - 140) / (rows - 1);
+      if (x > w - b - 40) continue;
+      g.globalAlpha = 0.85;
+      if ((i + j) % 2 === 0) motif(g, x, y, 5, EDEL, { w: WHITE, y: YEL, g: GREEN });
+      else motif(g, x, y, 4, HEART, { r: RED });
+      g.globalAlpha = 1;
+    }
+    // エーデルワイスの花びらに薄い輪郭（白が生成りに埋もれないように）
+    g.globalCompositeOperation = 'multiply';
+    g.fillStyle = 'rgba(141,154,134,.06)'; g.fillRect(0, 0, w, h);
+    g.globalCompositeOperation = 'source-over';
+  }
+  function drawClothEdge(g, w, h) {
+    linen(g, w, h);
+    for (let x = 4; x < w; x += 8) {
+      const k = Math.round(x / 8), zig = Math.abs((k % 8) - 4);
+      xst(g, x, 14 + zig * 4, 7, RED);
+      if (k % 8 === 4) { xst(g, x, 44, 7, GREEN); xst(g, x - 6, 50, 6, GREEN); xst(g, x + 6, 50, 6, GREEN); }
+    }
+    g.fillStyle = RED; g.fillRect(0, h - 4, w, 4); // 裾の赤いふち
+  }
+  let ginghamTex = null;
+  function gingham() {
+    if (!ginghamTex) ginghamTex = canvasTex(64, 64, (g, w, h) => {
+      g.fillStyle = '#ffffff'; g.fillRect(0, 0, w, h);
+      g.fillStyle = 'rgba(200,30,50,.45)';
+      for (let i = 0; i < w; i += 16) { g.fillRect(i, 0, 8, h); g.fillRect(0, i, w, 8); }
+    }, [6, 4]);
+    return ginghamTex;
   }
   const checkTex = new Map();
   function checkedTexture(color) {
@@ -138,7 +221,7 @@
     clearScene();
     worldW = L.W * K; worldH = L.H * K;
     BIG = L.bar === 'bottom';
-    FOOD_SCALE = BIG ? 1.2 : 1.1;
+    FOOD_SCALE = BIG ? 1.8 : 1.6; // 料理は1テーブル1皿。テーブル中央に大きく
     MUG_SCALE = BIG ? 1.25 : 1;
     roomGroup = new THREE.Group(); scene.add(roomGroup);
 
@@ -303,8 +386,8 @@
         gr.addColorStop(0, '#5a2408'); gr.addColorStop(0.35, '#a4541f'); gr.addColorStop(0.55, '#c26a2c'); gr.addColorStop(0.8, '#8e4416'); gr.addColorStop(1, '#4a1d06');
         g.fillStyle = gr; g.fillRect(0, 0, w, h);
         for (let i = 0; i < 400; i++) { g.fillStyle = `rgba(${60 + Math.random() * 60},${20 + Math.random() * 20},5,${Math.random() * 0.25})`; g.fillRect(Math.random() * w, Math.random() * h, 2 + Math.random() * 4, 1 + Math.random() * 2); }
-        g.strokeStyle = 'rgba(35,12,2,0.75)'; g.lineWidth = 5; g.lineCap = 'round';
-        for (let x = 22; x < w; x += 38) { g.beginPath(); g.moveTo(x, 6); g.lineTo(x + 14, h - 6); g.stroke(); }
+        g.strokeStyle = 'rgba(40,14,3,0.38)'; g.lineWidth = 3; g.lineCap = 'round'; // 焼き網の跡は控えめに
+        for (let x = 60; x < w - 30; x += 70) { g.beginPath(); g.moveTo(x, 14); g.lineTo(x + 10, h - 14); g.stroke(); }
         g.strokeStyle = 'rgba(255,220,170,0.35)'; g.lineWidth = 2;
         g.beginPath(); g.moveTo(0, h * 0.42); g.bezierCurveTo(w * 0.3, h * 0.38, w * 0.7, h * 0.46, w, h * 0.42); g.stroke();
       }),
@@ -376,44 +459,79 @@
     dregs.position.y = 0.1; m.add(dregs);
     return m;
   }
-  // 少し曲がったソーセージ（チューブ＋丸い端）
+  // 少し反った太めの焼きソーセージ（ブラートヴルスト）：両端をすぼめた形
   function wurstGeo() {
-    return geo('wurstcurve', () => {
-      const pts = [];
-      for (let i = 0; i <= 8; i++) { const u = i / 8; pts.push(new THREE.Vector3((u - 0.5) * 0.62, 0, Math.sin(u * Math.PI) * 0.07)); }
-      return new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts), 24, 0.085, 14, false);
+    return geo('wurstcurve2', () => {
+      const L = 0.7, R = 0.1, segs = 28, rad = 16;
+      const pos = [], uv = [], idx = [];
+      for (let i = 0; i <= segs; i++) {
+        const u = i / segs, x = (u - 0.5) * L;
+        const bend = Math.sin(u * Math.PI) * 0.08;
+        const taper = Math.pow(Math.sin(Math.PI * Math.min(1, Math.min(u, 1 - u) * 2.2 + 0.0)), 0.45); // 両端に向かって細く
+        const r = R * Math.max(0.18, taper);
+        for (let j = 0; j <= rad; j++) {
+          const a = (j / rad) * Math.PI * 2;
+          pos.push(x, Math.cos(a) * r, bend + Math.sin(a) * r);
+          uv.push(u, j / rad);
+        }
+      }
+      for (let i = 0; i < segs; i++) for (let j = 0; j < rad; j++) {
+        const a = i * (rad + 1) + j, b = a + rad + 1;
+        idx.push(a, b, a + 1, b, b + 1, a + 1);
+      }
+      const g = new THREE.BufferGeometry();
+      g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+      g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
+      g.setIndex(idx); g.computeVertexNormals();
+      return g;
     });
   }
   function makeSausagePlate(bites, max, seed) {
     const T = foodTextures();
     const r = rng(seed);
     const g = new THREE.Group();
+    // 木の丸皿
     const board = mesh(geo('board', () => new THREE.CylinderGeometry(0.66, 0.66, 0.08, 36)), new THREE.MeshStandardMaterial({ map: T.board, roughness: 0.55 }));
     board.position.y = 0.04; g.add(board);
-    const rim = mesh(geo('boardrim', () => new THREE.TorusGeometry(0.66, 0.025, 6, 36)), mat('#a8743f'), false);
+    const rim = mesh(geo('boardrim', () => new THREE.TorusGeometry(0.66, 0.025, 6, 36)), mat('#9c6a38'), false);
     rim.rotation.x = Math.PI / 2; rim.position.y = 0.08; g.add(rim);
-    const bread = mesh(geo('bread', () => new THREE.CylinderGeometry(0.46, 0.46, 0.025, 32)), new THREE.MeshStandardMaterial({ map: T.bread, roughness: 0.95 }));
-    bread.position.y = 0.095; g.add(bread);
-    const n = bites <= 0 ? 0 : Math.max(1, Math.ceil(bites / max * 4));
-    if (!M_.wurst) {
-      M_.wurst = new THREE.MeshStandardMaterial({ map: T.wurst, roughness: 0.3, metalness: 0.05, envMap: ENV, envMapIntensity: 0.7 });
-      M_.wurstEnd = new THREE.MeshStandardMaterial({ color: 0x6a2a0b, roughness: 0.35, envMap: ENV, envMapIntensity: 0.6 });
+    const bread = mesh(geo('bread2', () => new THREE.CylinderGeometry(0.42, 0.42, 0.02, 32)), new THREE.MeshStandardMaterial({ map: T.bread, roughness: 0.95 }));
+    bread.position.set(0.05, 0.095, 0.02); g.add(bread);
+    if (!M_.wurst2) {
+      // 焼き目のついた皮＋肉汁の照り（クリアコート）
+      M_.wurst2 = new THREE.MeshPhysicalMaterial({ map: T.wurst, roughness: 0.38, clearcoat: 0.8, clearcoatRoughness: 0.18, envMap: ENV, envMapIntensity: 0.8 });
+      M_.kraut = new THREE.MeshStandardMaterial({ color: 0xe7dc9c, roughness: 0.6 });
+      M_.kraut2 = new THREE.MeshStandardMaterial({ color: 0xd8cc7e, roughness: 0.6 });
+      M_.senf = new THREE.MeshPhysicalMaterial({ color: 0xc8901a, roughness: 0.35, clearcoat: 0.5 });
     }
+    const n = bites <= 0 ? 0 : Math.max(1, Math.ceil(bites / max * 4));
     for (let i = 0; i < n; i++) {
-      const s = new THREE.Group();
-      const tube = mesh(wurstGeo(), M_.wurst); s.add(tube);
-      [-1, 1].forEach((e) => { const cap = mesh(geo('wurstcap', () => new THREE.SphereGeometry(0.085, 14, 10)), M_.wurstEnd); cap.position.set(e * 0.31, 0, 0); s.add(cap); });
-      s.rotation.y = 0.6 + (r() - 0.5) * 0.12;
-      s.position.set(0.02 + i * 0.02, 0.2, -0.27 + i * 0.18);
+      const s = mesh(wurstGeo(), M_.wurst2);
+      s.rotation.y = 0.55 + (r() - 0.5) * 0.15;
+      s.position.set(0.05 + i * 0.03, 0.2, -0.3 + i * 0.2);
       g.add(s);
     }
-    // ケチャップとマスタード（ゼンフ）
-    [['#c8241b', -0.42, -0.42], ['#c99a1e', 0.5, -0.36]].forEach(([c, x, z]) => {
-      const ram = mesh(geo('ramekin', () => new THREE.CylinderGeometry(0.12, 0.1, 0.13, 18)), mat('#f6f6f6', { roughness: 0.3 }));
-      ram.position.set(x, 0.15, z); g.add(ram);
-      const sauce = mesh(geo('sauce', () => new THREE.CylinderGeometry(0.1, 0.1, 0.012, 18)), mat(c, { roughness: 0.25 }), false);
-      sauce.position.set(x, 0.215, z); g.add(sauce);
-    });
+    // ザワークラウト（細切りキャベツの山）
+    for (let i = 0; i < 26; i++) {
+      const k = mesh(geo('kraut', () => new THREE.BoxGeometry(0.12, 0.012, 0.018)), i % 3 ? M_.kraut : M_.kraut2, false);
+      const a = r() * Math.PI * 2, d = Math.sqrt(r()) * 0.15;
+      k.position.set(-0.36 + Math.cos(a) * d, 0.12 + (0.15 - d) * 0.45 + r() * 0.03, 0.28 + Math.sin(a) * d);
+      k.rotation.set(r() * 0.6, r() * Math.PI, r() * 0.6);
+      g.add(k);
+    }
+    // マスタード（ゼンフ）をひと盛り
+    const senf = mesh(geo('senf', () => new THREE.SphereGeometry(0.09, 14, 10, 0, Math.PI * 2, 0, Math.PI / 2)), M_.senf, false);
+    senf.scale.set(1.2, 0.6, 1); senf.position.set(0.42, 0.1, 0.32); g.add(senf);
+    // ケチャップの小鉢
+    const ram = mesh(geo('ramekin', () => new THREE.CylinderGeometry(0.12, 0.1, 0.13, 18)), mat('#f6f6f6', { roughness: 0.3 }));
+    ram.position.set(-0.44, 0.15, -0.38); g.add(ram);
+    const sauce = mesh(geo('sauce', () => new THREE.CylinderGeometry(0.1, 0.1, 0.012, 18)), mat('#c8241b', { roughness: 0.25 }), false);
+    sauce.position.set(-0.44, 0.215, -0.38); g.add(sauce);
+    // パセリ
+    for (let i = 0; i < 8; i++) {
+      const p = mesh(geo('parsley', () => new THREE.BoxGeometry(0.035, 0.008, 0.03)), mat('#3a8f2f'), false);
+      p.position.set((r() - 0.4) * 0.5, 0.31, (r() - 0.5) * 0.5); p.rotation.y = r() * 3; g.add(p);
+    }
     if (n === 0) { // 食べ終わり：パンくず
       for (let i = 0; i < 6; i++) { const c = mesh(geo('crumb', () => new THREE.SphereGeometry(0.025, 5, 4)), mat('#8a4a1c'), false); c.position.set((r() - 0.5) * 0.6, 0.12, (r() - 0.5) * 0.6); g.add(c); }
     }
@@ -423,44 +541,52 @@
     const T = foodTextures();
     const r = rng(seed);
     const g = new THREE.Group();
+    // 木の鍋敷き
+    const trivet = mesh(geo('trivet', () => new THREE.CylinderGeometry(0.68, 0.68, 0.05, 32)), new THREE.MeshStandardMaterial({ map: T.board, roughness: 0.6 }));
+    trivet.position.y = 0.025; g.add(trivet);
     if (!M_.iron) M_.iron = new THREE.MeshStandardMaterial({ color: 0x2b2b2b, metalness: 0.65, roughness: 0.42, envMap: ENV, envMapIntensity: 0.8 });
     const iron = M_.iron;
+    const base = new THREE.Group(); base.position.y = 0.05; g.add(base);
     const pan = mesh(geo('pan', () => new THREE.CylinderGeometry(0.6, 0.52, 0.14, 32, 1, true)), iron);
-    pan.position.y = 0.07; g.add(pan);
+    pan.position.y = 0.07; base.add(pan);
     const panBottom = mesh(geo('panbottom', () => new THREE.CylinderGeometry(0.52, 0.52, 0.03, 32)), iron);
-    panBottom.position.y = 0.015; g.add(panBottom);
+    panBottom.position.y = 0.015; base.add(panBottom);
     const lip = mesh(geo('panlip', () => new THREE.TorusGeometry(0.6, 0.025, 6, 32)), iron, false);
-    lip.rotation.x = Math.PI / 2; lip.position.y = 0.14; g.add(lip);
+    lip.rotation.x = Math.PI / 2; lip.position.y = 0.14; base.add(lip);
     const handle = mesh(geo('panhandle', () => new THREE.BoxGeometry(0.5, 0.06, 0.11)), iron);
-    handle.position.set(0.82, 0.12, 0); g.add(handle);
-    // 鍋底：油と焦げ目
+    handle.position.set(0.82, 0.12, 0); base.add(handle);
     if (!M_.panOil) M_.panOil = new THREE.MeshStandardMaterial({ color: 0x5a3010, roughness: 0.25, metalness: 0.1, envMap: ENV, envMapIntensity: 0.6 });
     const oil = mesh(geo('panoil', () => new THREE.CylinderGeometry(0.53, 0.53, 0.01, 32)), M_.panOil, false);
-    oil.position.y = 0.035; g.add(oil);
-    const n = bites <= 0 ? 0 : Math.ceil(bites / max * 24);
-    if (!M_.slice) {
-      M_.slice = new THREE.MeshStandardMaterial({ map: T.slice, roughness: 0.45, envMap: ENV, envMapIntensity: 0.4 });
+    oil.position.y = 0.035; base.add(oil);
+    if (!M_.slice2) {
+      // 油のツヤ（クリアコート）とこんがりした縁
+      M_.slice2 = new THREE.MeshPhysicalMaterial({ map: T.slice, roughness: 0.45, clearcoat: 0.55, clearcoatRoughness: 0.3, envMap: ENV, envMapIntensity: 0.5 });
       M_.bacon = new THREE.MeshStandardMaterial({ map: T.bacon, roughness: 0.5 });
-      M_.onion = new THREE.MeshStandardMaterial({ color: 0xf3e2a8, roughness: 0.3, transparent: true, opacity: 0.85 });
+      M_.baconCrisp = new THREE.MeshStandardMaterial({ color: 0x6e2414, roughness: 0.45 });
+      M_.onion2 = new THREE.MeshPhysicalMaterial({ color: 0xc98a3a, roughness: 0.35, clearcoat: 0.4, transparent: true, opacity: 0.92 });
     }
+    // スライスを山盛りに（中央ほど高く）
+    const n = bites <= 0 ? 0 : Math.ceil(bites / max * 30);
     for (let i = 0; i < n; i++) {
-      const s = mesh(geo('slice', () => new THREE.CylinderGeometry(0.13, 0.13, 0.04, 18)), M_.slice, false);
-      const a = r() * Math.PI * 2, d = Math.sqrt(r()) * 0.44;
-      const layer = Math.floor(i / 9);
-      s.scale.set(1, 1, 0.85);
-      s.rotation.set((r() - 0.5) * 0.6, r() * Math.PI, (r() - 0.5) * 0.6);
-      s.position.set(Math.cos(a) * d, 0.12 + layer * 0.06 + r() * 0.04, Math.sin(a) * d); g.add(s);
+      const s = mesh(geo('slice2', () => new THREE.CylinderGeometry(0.13, 0.12, 0.045, 20)), M_.slice2, false);
+      const a = r() * Math.PI * 2, d = Math.sqrt(r()) * 0.45;
+      s.scale.set(1, 1, 0.82);
+      s.rotation.set((r() - 0.5) * 0.8, r() * Math.PI, (r() - 0.5) * 0.8);
+      s.position.set(Math.cos(a) * d, 0.12 + (0.45 - d) * 0.32 + r() * 0.04, Math.sin(a) * d); base.add(s);
     }
-    for (let i = 0; i < Math.ceil(n / 2); i++) {
-      const a = r() * Math.PI * 2, d = Math.sqrt(r()) * 0.38;
-      const b = mesh(geo('bacon', () => new THREE.BoxGeometry(0.1, 0.035, 0.06)), M_.bacon, false);
-      b.position.set(Math.cos(a) * d, 0.26, Math.sin(a) * d); b.rotation.set(r() * 0.4, r() * 3, 0); g.add(b);
-      const o = mesh(geo('onion', () => new THREE.TorusGeometry(0.06, 0.012, 4, 10, Math.PI)), M_.onion, false);
-      o.position.set(Math.cos(a + 2) * d * 0.9, 0.27, Math.sin(a + 2) * d * 0.9); o.rotation.set(Math.PI / 2, 0, r() * 3); g.add(o);
-      for (let k = 0; k < 2; k++) {
+    for (let i = 0; i < Math.ceil(n / 2.5); i++) {
+      const a = r() * Math.PI * 2, d = Math.sqrt(r()) * 0.4;
+      const top = 0.2 + (0.45 - d) * 0.32;
+      const b = mesh(geo('bacon2', () => new THREE.BoxGeometry(0.11, 0.035, 0.065)), i % 2 ? M_.bacon : M_.baconCrisp, false);
+      b.position.set(Math.cos(a) * d, top, Math.sin(a) * d); b.rotation.set(r() * 0.4, r() * 3, r() * 0.3); base.add(b);
+      const o = mesh(geo('onion2', () => new THREE.TorusGeometry(0.065, 0.013, 4, 12, Math.PI * 1.2)), M_.onion2, false);
+      o.position.set(Math.cos(a + 2) * d * 0.9, top + 0.01, Math.sin(a + 2) * d * 0.9); o.rotation.set(Math.PI / 2 + (r() - 0.5) * 0.5, 0, r() * 3); base.add(o);
+      for (let k = 0; k < 3; k++) {
         const p = mesh(geo('parsley', () => new THREE.BoxGeometry(0.035, 0.008, 0.03)), mat('#3a8f2f'), false);
-        p.position.set(Math.cos(a + 1 + k) * d * 0.8, 0.29, Math.sin(a + 1 + k) * d * 0.8); p.rotation.y = r() * 3; g.add(p);
+        p.position.set(Math.cos(a + 1 + k) * d * 0.8, top + 0.04, Math.sin(a + 1 + k) * d * 0.8); p.rotation.y = r() * 3; base.add(p);
       }
+      const pep = mesh(geo('pepper', () => new THREE.SphereGeometry(0.012, 4, 3)), mat('#1c1410'), false);
+      pep.position.set(Math.cos(a - 1) * d * 0.7, top + 0.035, Math.sin(a - 1) * d * 0.7); base.add(pep);
     }
     return g;
   }
@@ -500,11 +626,17 @@
       leg.position.set(s * (tw / 2 - 0.5), TABLE_H / 2, 0); g.add(leg);
     });
     // 白いテーブルクロス（縁が垂れ下がる）
-    const clothM = new THREE.MeshStandardMaterial({ map: TEX.cloth, color: 0xffffff, roughness: 0.92 });
-    const cloth = mesh(new THREE.BoxGeometry(tw + 0.24, 0.03, td + 0.24), clothM, false);
+    // 刺繍入りのテーブルクロス（天面は全体柄、側面と垂れは刺繍の帯）
+    const clothTop = new THREE.MeshStandardMaterial({ map: TEX.cloth, roughness: 0.92 });
+    const plain = new THREE.MeshStandardMaterial({ color: LINEN, roughness: 0.92 });
+    const cloth = mesh(new THREE.BoxGeometry(tw + 0.24, 0.03, td + 0.24), [plain, plain, clothTop, plain, plain, plain], false);
     cloth.position.y = TABLE_H + 0.085; g.add(cloth);
     [[tw + 0.24, 0.05, 0, td / 2 + 0.12], [tw + 0.24, 0.05, 0, -td / 2 - 0.12], [0.05, td + 0.24, tw / 2 + 0.12, 0], [0.05, td + 0.24, -tw / 2 - 0.12, 0]].forEach(([w, d, x, z]) => {
-      const drape = mesh(new THREE.BoxGeometry(w, 0.42, d), clothM, false);
+      const len = Math.max(w, d);
+      const edgeTex = TEX.clothEdge.clone(); edgeTex.needsUpdate = true;
+      edgeTex.wrapS = THREE.RepeatWrapping; edgeTex.repeat.set(Math.max(1, Math.round(len / 1.2)), 1);
+      const edgeM = new THREE.MeshStandardMaterial({ map: edgeTex, roughness: 0.92 });
+      const drape = mesh(new THREE.BoxGeometry(w, 0.42, d), edgeM, false);
       drape.position.set(x, TABLE_H - 0.12, z); g.add(drape);
     });
     // ベンチ（ビアホール風）
@@ -548,7 +680,7 @@
     const hw = tb.w * K / 2;
     tb.plates.forEach((p, i) => {
       // 料理はテーブル中央（手前の2人の間から見える位置）に並べる
-      const slot = [-0.55, 0.55, 0, -0.3, 0.3][i] || 0;
+      const slot = [0, -0.9, 0.9][i] || 0;
       const pm = makePlate(p.item, p.bites, p.max, p.id * 7919);
       pm.scale.setScalar(FOOD_SCALE);
       pm.position.set(slot, 0, i > 1 ? -0.25 : 0);
@@ -608,14 +740,35 @@
     if (look.outfit === 'dirndl') {
       const skirt = mesh(geo('skirt', () => new THREE.CylinderGeometry(0.42, 0.78, 1.2, 18)), mat(look.dirndl));
       skirt.position.y = 1.05; body.add(skirt);
-      const apron = mesh(geo('apron', () => new THREE.CylinderGeometry(0.44, 0.8, 1.1, 18, 1, true, -0.75, 1.5)), mat(look.apron, { side: THREE.DoubleSide }), false);
+      const apronM = look.apron === 'gingham' ? new THREE.MeshStandardMaterial({ map: gingham(), side: THREE.DoubleSide, roughness: 0.85 }) : mat(look.apron, { side: THREE.DoubleSide });
+      const apron = mesh(geo('apron', () => new THREE.CylinderGeometry(0.44, 0.8, 1.1, 18, 1, true, -0.75, 1.5)), apronM, false);
       apron.position.y = 1.02; apron.scale.setScalar(1.02); body.add(apron);
       const bodice = mesh(geo('bodice', () => new THREE.CylinderGeometry(0.36, 0.42, 0.7, 16)), torsoMat);
       bodice.position.y = 1.95; body.add(bodice);
       const blouse = mesh(geo('blouse', () => new THREE.CylinderGeometry(0.4, 0.36, 0.42, 16)), mat('#fbfbf7'));
       blouse.position.y = 2.5; body.add(blouse);
-      const lace = mesh(geo('lace', () => new THREE.BoxGeometry(0.12, 0.6, 0.02)), mat('#f4d27a'), false);
-      lace.position.set(0, 1.95, 0.41); body.add(lace);
+      if (look.staff) {
+        // 店員の制服：胸元の縁取り・赤い編み上げ・腰のリボン・裾の刺繍
+        const trim = mesh(geo('trim', () => new THREE.TorusGeometry(0.37, 0.03, 6, 24)), mat('#5f8a3a'), false);
+        trim.rotation.x = Math.PI / 2; trim.position.y = 2.3; body.add(trim);
+        for (let i = 0; i < 3; i++) [-1, 1].forEach((d) => {
+          const rb = mesh(geo('lacing', () => new THREE.BoxGeometry(0.2, 0.03, 0.02)), mat('#c41e3a'), false);
+          rb.position.set(0, 1.78 + i * 0.13, 0.42); rb.rotation.z = d * 0.5; body.add(rb);
+        });
+        const sash = mesh(geo('sash', () => new THREE.CylinderGeometry(0.44, 0.44, 0.1, 20)), mat('#a3122a', { roughness: 0.4 }), false);
+        sash.position.y = 1.62; body.add(sash);
+        [-1, 1].forEach((d) => {
+          const loop = mesh(geo('bowloop', () => new THREE.TorusGeometry(0.09, 0.03, 6, 12)), mat('#a3122a', { roughness: 0.4 }), false);
+          loop.position.set(-0.28 + d * 0.1, 1.64, 0.36); loop.rotation.y = 0.5; body.add(loop);
+          const tail = mesh(geo('bowtail', () => new THREE.BoxGeometry(0.06, 0.45, 0.02)), mat('#a3122a', { roughness: 0.4 }), false);
+          tail.position.set(-0.28 + d * 0.06, 1.38, 0.4); tail.rotation.z = d * 0.15; body.add(tail);
+        });
+        const hem = mesh(geo('hem', () => new THREE.TorusGeometry(0.78, 0.025, 6, 30)), mat('#5f8a3a'), false);
+        hem.rotation.x = Math.PI / 2; hem.position.y = 0.5; body.add(hem);
+      } else {
+        const lace = mesh(geo('lace', () => new THREE.BoxGeometry(0.12, 0.6, 0.02)), mat('#f4d27a'), false);
+        lace.position.set(0, 1.95, 0.41); body.add(lace);
+      }
     } else {
       const torso = mesh(geo('torso', () => new THREE.CylinderGeometry(0.44, 0.4, 1.15, 16)), torsoMat);
       torso.position.y = 2.15; body.add(torso);
@@ -641,11 +794,25 @@
     [-1, 1].forEach((s) => { const e = mesh(geo('ear', () => new THREE.SphereGeometry(0.08, 8, 6)), skin, false); e.position.set(s * 0.36, 0, 0); head.add(e); });
     const nose = mesh(geo('nose', () => new THREE.SphereGeometry(0.06, 8, 6)), mat(shadeHex(look.skin, -0.08)), false); nose.position.set(0, -0.03, 0.37); head.add(nose);
     const eyeM = mat('#1e140c', { roughness: 0.3 });
-    const eyes = [-1, 1].map((s) => { const e = mesh(geo('eye', () => new THREE.SphereGeometry(0.045, 8, 6)), eyeM, false); e.position.set(s * 0.13, 0.07, 0.33); head.add(e); return e; });
+    let eyes;
+    if (look.staff) {
+      // 店員：頭を少し大きく、ぱっちりした瞳（白目＋瞳＋光）とまつ毛
+      head.scale.setScalar(1.14);
+      eyes = [-1, 1].map((s) => {
+        const e = new THREE.Group(); e.position.set(s * 0.14, 0.05, 0.31);
+        const white = mesh(geo('eyewhite', () => new THREE.SphereGeometry(0.075, 12, 10)), mat('#ffffff', { roughness: 0.3 }), false); white.scale.set(1, 1.15, 0.5); e.add(white);
+        const iris = mesh(geo('iris', () => new THREE.SphereGeometry(0.058, 12, 10)), mat('#4a2c18', { roughness: 0.25 }), false); iris.scale.set(1, 1.15, 0.5); iris.position.z = 0.025; e.add(iris);
+        const shine = mesh(geo('shine', () => new THREE.SphereGeometry(0.02, 8, 6)), new THREE.MeshBasicMaterial({ color: 0xffffff }), false); shine.position.set(0.02, 0.03, 0.05); e.add(shine);
+        const lash = mesh(geo('lash', () => new THREE.BoxGeometry(0.17, 0.025, 0.02)), mat('#1e140c'), false); lash.position.set(s * 0.01, 0.085, 0.03); lash.rotation.z = -s * 0.15; e.add(lash);
+        head.add(e); return e;
+      });
+    } else {
+      eyes = [-1, 1].map((s) => { const e = mesh(geo('eye', () => new THREE.SphereGeometry(0.045, 8, 6)), eyeM, false); e.position.set(s * 0.13, 0.07, 0.33); head.add(e); return e; });
+    }
     const brows = [-1, 1].map((s) => { const b = mesh(geo('brow', () => new THREE.BoxGeometry(0.13, 0.025, 0.02)), hairM, false); b.position.set(s * 0.13, 0.17, 0.34); head.add(b); return b; });
-    const cheekM = new THREE.MeshStandardMaterial({ color: 0xe0463c, transparent: true, opacity: 0, roughness: 0.8 });
+    const cheekM = new THREE.MeshStandardMaterial({ color: look.staff ? 0xff7a8a : 0xe0463c, transparent: true, opacity: 0, roughness: 0.8 });
     [-1, 1].forEach((s) => { const c = mesh(geo('cheek', () => new THREE.SphereGeometry(0.075, 8, 6)), cheekM, false); c.scale.z = 0.4; c.position.set(s * 0.21, -0.07, 0.3); head.add(c); });
-    const mouth = mesh(geo('mouth', () => new THREE.TorusGeometry(0.07, 0.018, 6, 12, Math.PI)), mat('#7a2e22'), false);
+    const mouth = mesh(geo('mouth', () => new THREE.TorusGeometry(0.07, 0.018, 6, 12, Math.PI)), mat(look.staff ? '#d6445a' : '#7a2e22'), false);
     mouth.position.set(0, -0.15, 0.335); mouth.rotation.z = Math.PI; head.add(mouth);
     // 髪
     const capGeo = geo('haircap', () => new THREE.SphereGeometry(0.4, 18, 12, 0, Math.PI * 2, 0, Math.PI * 0.52));
@@ -657,6 +824,16 @@
     if (look.hairStyle === 'long') { const back = mesh(geo('hairlong', () => new THREE.BoxGeometry(0.72, 0.85, 0.28)), hairM); back.position.set(0, -0.25, -0.2); head.add(back); }
     if (look.hairStyle === 'bun') { const b = mesh(geo('bun', () => new THREE.SphereGeometry(0.17, 10, 8)), hairM); b.position.set(0, 0.36, -0.2); head.add(b); }
     if (look.hairStyle === 'braids') for (const s of [-1, 1]) for (let i = 0; i < 4; i++) { const b = mesh(geo('braid', () => new THREE.SphereGeometry(0.075, 8, 6)), hairM, false); b.position.set(s * 0.33, -0.15 - i * 0.13, -0.05); head.add(b); }
+    if (look.hairStyle === 'ponytail') for (let i = 0; i < 5; i++) { const b = mesh(geo('tail', () => new THREE.SphereGeometry(0.11, 10, 8)), hairM, false); b.position.set(0, 0.2 - i * 0.14, -0.38 - Math.sin(i * 0.6) * 0.08); b.scale.setScalar(1 - i * 0.1); head.add(b); }
+    if (look.staff) {
+      // 髪に赤いリボン
+      const bowM = mat('#d0102c', { roughness: 0.4 });
+      const pos = look.hairStyle === 'braids' ? [[-0.33, -0.66, -0.05], [0.33, -0.66, -0.05]] : look.hairStyle === 'ponytail' ? [[0, 0.25, -0.38]] : look.hairStyle === 'bun' ? [[0, 0.36, -0.06]] : [[0.24, 0.3, 0.12]];
+      pos.forEach(([x, y, z]) => [-1, 1].forEach((d) => {
+        const w = mesh(geo('ribbon', () => new THREE.ConeGeometry(0.07, 0.14, 8)), bowM, false);
+        w.position.set(x + d * 0.07, y, z); w.rotation.z = d * Math.PI / 2; head.add(w);
+      }));
+    }
     if (look.hairStyle === 'curly') for (let i = 0; i < 9; i++) { const b = mesh(geo('curl', () => new THREE.SphereGeometry(0.12, 8, 6)), hairM, false); const a = (i / 9) * Math.PI * 2; b.position.set(Math.cos(a) * 0.28, 0.25, Math.sin(a) * 0.28 - 0.05); head.add(b); }
     if (look.beard === 'full') { const bd = mesh(geo('beard', () => new THREE.SphereGeometry(0.3, 14, 10, 0, Math.PI * 2, Math.PI * 0.5, Math.PI * 0.5)), hairM, false); bd.position.set(0, -0.08, 0.1); bd.scale.set(1.05, 1.1, 0.95); head.add(bd); }
     if (look.beard) { const mu = mesh(geo('mustache', () => new THREE.CapsuleGeometry(0.035, 0.16, 4, 6)), hairM, false); mu.rotation.z = Math.PI / 2; mu.position.set(0, -0.1, 0.35); head.add(mu); }
@@ -724,12 +901,12 @@
     u.head.rotation.x = st.sip ? -0.35 : 0;
     // 表情
     const blink = ((time + (look.blinkSeed || 0)) % 4) < 0.12;
-    u.eyes.forEach((e) => { e.scale.y = blink || st.mood === 'happy' ? 0.3 : 1; });
+    u.eyes.forEach((e) => { e.scale.y = blink || (st.mood === 'happy' && !look.staff) ? 0.3 : 1; });
     u.brows[0].rotation.z = st.mood === 'angry' ? -0.45 : 0;
     u.brows[1].rotation.z = st.mood === 'angry' ? 0.45 : 0;
     u.mouth.rotation.z = st.mood === 'angry' ? 0 : Math.PI;
     u.mouth.scale.set(st.sip ? 0.6 : 1, st.mood === 'meh' ? 0.2 : 1, 1);
-    u.cheekM.opacity = Math.min(0.7, st.flush || 0);
+    u.cheekM.opacity = Math.min(0.7, Math.max(st.flush || 0, look.staff ? 0.45 : 0));
     // トレイ
     u.tray.visible = !!st.tray;
     if (st.tray) {

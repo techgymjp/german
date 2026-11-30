@@ -24,7 +24,7 @@
   const BEER_TIME = 4;          // 秒：ペース1.0でジョッキ1杯を飲み干す時間
   const THIRST_PATIENCE = 22;   // 秒：ジョッキが空のまま待てる時間（過ぎると怒って帰る）
   const CHECK_PATIENCE = 22;    // 秒：会計を待てる時間（過ぎると食い逃げ）
-  const QUEUE_PATIENCE = 35;    // 秒：入口で席を待てる時間
+  const QUEUE_PATIENCE = 60;    // 秒：入口で席を待てる時間（行列店の客は辛抱強い）
   const ROAM_IDLE = 3;          // 秒：届け先がないときに店内を回ってから戻るまで
   const SERVE_TIME = 0.3;       // 秒：1つ置く時間
   const WASTE = { beer: 2, potato: 4, sausage: 4 }; // €：持ち帰り・食べ残しのロス（無駄に出すと損）
@@ -34,11 +34,14 @@
   const PACE_MAX = 1.15;
   const PLATE_BITES = 5;        // 1皿を何口で食べきるか
   const STALE_TIME = 12;        // 秒：この間だれも手をつけない皿は「進んでいない皿」
-  const TABLE_CAP = 10;         // テーブルに置ける量（皿=2、ジョッキ=1）
+  const TABLE_CAP = 8;          // テーブルに置けるジョッキの数（料理は別に1皿まで）
   const BITE_GOOD = { pace: 0.1, beers: 0.25, every: [2, 3] };   // 流行中の料理：よく食べ、ビールが捗る
   const BITE_MEH  = { pace: 0.03, beers: 0.05, every: [7, 9] };  // 流行外の料理：あまり手が伸びない
   const SPAWN_FIRST = 1.0;      // 秒：開店直後の来店間隔
-  const SPAWN_MIN = 3.0, SPAWN_MAX = 5.5; // 秒：通常の来店間隔（次々に来る）
+  const SPAWN_MIN = 7.5, SPAWN_MAX = 11.5; // 秒：人気100%のときの来店間隔（席の回転とほぼ釣り合う）
+  // 人気：裁きが上手いほど上がり、客がどんどん来て行列ができる。下手だと客足が遠のく
+  const POP_MIN = 0.5, POP_MAX = 1.8;
+  const POP = { paid: 0.04, fastTip: 0.08, angry: -0.1, dine: -0.15, queueGiveUp: -0.05 };
 
   const SHIRTS = ['#e9573f', '#3bafda', '#8cc152', '#f6bb42', '#967adc', '#d770ad', '#37bc9b', '#ffffff', '#434a54'];
   const SKINS = ['#f6d1ad', '#eab98d', '#c98e5f', '#8d5a3b', '#fbe0c8'];
@@ -144,8 +147,8 @@
       timeLeft: GAME_TIME, sales: 0, guests: 0,
       time: 0, paused: false, running: false,
       customers: [], queue: [], staff: [], effects: [],
-      groupsCome: 0, trend: 'sausage', dayKey: '', plan: null, nextGroup: 0, trendIdx: 0,
-      stats: { served: 0, angry: 0, paid: 0, dine: 0, waste: 0 }, flash: 0,
+      groupsCome: 0, trend: 'sausage', dayKey: '', plan: null, nextGroup: 0, trendIdx: 0, pop: 1, clock: 0,
+      stats: { served: 0, angry: 0, paid: 0, dine: 0, waste: 0, passed: 0, why: { thirst: 0, queue: 0, dine: 0 } }, flash: 0,
     };
   }
 
@@ -178,14 +181,15 @@
   }
   function buildDay(key) {
     const r = mulberry32(hashStr('oktoberfest/' + key));
+    // 来店の順番と顔ぶれは台本どおり。来るペースは人気で変わる（at は人気100%のときの時刻）
     const groups = [];
     let tm = 0.3;
-    while (tm < GAME_TIME) {
+    while (tm < GAME_TIME * POP_MAX + 10) {
       const late = Math.min(1, tm / GAME_TIME);
       const size = pickWeighted([2, 3, 4], [0.4 - 0.15 * late, 0.32, 0.28 + 0.15 * late], r);
       const members = [];
       for (let i = 0; i < size; i++) members.push({ look: makeLook(r), maxBeers: rand(3, 4.5, r), seed: Math.floor(r() * 4294967296) });
-      groups.push({ t: tm, members });
+      groups.push({ at: tm, members });
       tm += groups.length < 4 ? SPAWN_FIRST : rand(SPAWN_MIN, SPAWN_MAX, r);
     }
     const trends = [];
@@ -453,7 +457,7 @@
 
   // ===== 人物の見た目 =====
   const OUTFITS = ['dirndl', 'trachten', 'tshirt', 'tshirt', 'jacket', 'trachten', 'dirndl'];
-  const DIRNDL_COLORS = ['#b8323a', '#2f6d4f', '#2a4f8f', '#7b3f8c', '#c0682a', '#1f2a44'];
+  const DIRNDL_COLORS = ['#2f6d4f', '#2a4f8f', '#5b4a8c', '#c0682a', '#1f2a44', '#3d7f8c']; // 店員の赤と区別するため赤系は使わない
   const APRON_COLORS = ['#f3d9e4', '#e8eef9', '#fff3c9', '#e3f1e3', '#f6e1d0'];
   const CHECKS = ['#c0392b', '#2a6fb5', '#2e8b57', '#7d3c98', '#d35400'];
   function makeLook(r = Math.random) {
@@ -471,18 +475,20 @@
       blinkSeed: r() * 10,
     };
   }
+  // 店員：全員女の子。ワインレッドのディアンドル（赤白ギンガムのエプロン・赤いリボン）でお揃い
+  const STAFF_UNIFORM = { outfit: 'dirndl', fem: true, staff: true, dirndl: '#7a1a2c', apron: 'gingham' };
   const STAFF_LOOKS = [
-    { outfit: 'dirndl', fem: true, skin: '#f6d1ad', hair: '#d9a441', hairStyle: 'braids', dirndl: '#1f4d2e', apron: '#ffffff', blinkSeed: 1 },
-    { outfit: 'trachten', fem: false, skin: '#eab98d', hair: '#5a3417', hairStyle: 'short', check: '#2a6fb5', blinkSeed: 2 },
-    { outfit: 'dirndl', fem: true, skin: '#c98e5f', hair: '#1c1c1c', hairStyle: 'bun', dirndl: '#8c1c2b', apron: '#ffffff', blinkSeed: 3 },
-    { outfit: 'trachten', fem: false, skin: '#fbe0c8', hair: '#b0472a', hairStyle: 'curly', check: '#c0392b', beard: 'mustache', blinkSeed: 4 },
-    { outfit: 'dirndl', fem: true, skin: '#eab98d', hair: '#7a4a21', hairStyle: 'long', dirndl: '#2a4f8f', apron: '#ffffff', blinkSeed: 5 },
-    { outfit: 'trachten', fem: false, skin: '#8d5a3b', hair: '#1c1c1c', hairStyle: 'short', check: '#2e8b57', beard: 'full', blinkSeed: 6 },
-  ];
+    { skin: '#f6d1ad', hair: '#d9a441', hairStyle: 'braids', blinkSeed: 1 },
+    { skin: '#fbe0c8', hair: '#5a3417', hairStyle: 'ponytail', blinkSeed: 2 },
+    { skin: '#eab98d', hair: '#1c1c1c', hairStyle: 'bun', blinkSeed: 3 },
+    { skin: '#fbe0c8', hair: '#b0472a', hairStyle: 'braids', blinkSeed: 4 },
+    { skin: '#c98e5f', hair: '#3b2314', hairStyle: 'long', blinkSeed: 5 },
+    { skin: '#f6d1ad', hair: '#7a4a21', hairStyle: 'ponytail', blinkSeed: 6 },
+  ].map((l) => ({ ...STAFF_UNIFORM, ...l }));
 
   // ===== テーブルの状態 =====
   const isStale = (p) => p.bites <= 0 || S.time - p.lastBite > STALE_TIME;
-  const used = (tb) => tb.plates.length * 2 + tb.emptyMugs + tb.beerStock;
+  const used = (tb) => tb.emptyMugs + tb.beerStock;
   const freeSpace = (tb) => TABLE_CAP - used(tb);
   const clearables = (tb) => tb.emptyMugs + tb.plates.filter(isStale).length;
   const activeAt = (tb) => tb.seats.filter((s) => s.cust && s.cust.state === 'seated').map((s) => s.cust);
@@ -559,6 +565,7 @@
     floatText(c.x, c.y, t('enough'), '#cfe8ff', 13, 3.6);
   }
   let lastSlam = -9;
+  function addPop(d) { S.pop = Math.max(POP_MIN, Math.min(POP_MAX, S.pop + d)); }
   // 怒って帰るときの演出：音＋画面のふちを赤く光らせる＋スマホを振動
   function angryFx() {
     Sound.angryLeave();
@@ -568,7 +575,8 @@
   function angryLeave(c) {
     const tb = c.table;
     if (tb) tb.bill -= c.spent;
-    S.stats.angry++; c.angry = true;
+    S.stats.angry++; S.stats.why.thirst++; c.angry = true;
+    addPop(POP.angry);
     floatText(c.x, c.y, t('angry'), '#ff5040', 24, 3.8, true);
     angryFx();
     leave(c);
@@ -635,12 +643,10 @@
     const stockRoom = Math.max(0, Math.min(low - tb.beerStock, freeSpace(tb)));
     return empty + stockRoom - tb.incoming.beer;
   }
-  // 料理を置けるか：空き皿が残っていない・場所がある・同じ料理がまだ載っていない（空席のテーブルにも置ける）
-  function canPlaceFood(tb, item) {
+  // 料理を置けるか：料理は1テーブルに1皿まで。皿（空いた皿・進まない皿も）を下げないと次を置けない（空席のテーブルにも置ける）
+  function canPlaceFood(tb) {
     if (tb.wantsCheck) return false;
-    if (tb.plates.some((p) => p.bites <= 0)) return false; // 空いた皿を下げないと置けない
-    if (freeSpace(tb) < 2) return false;
-    return !tb.plates.some((p) => p.item === item);
+    return tb.plates.length === 0;
   }
   function needOf(tb, item) {
     if (item === 'check') {
@@ -649,7 +655,7 @@
       return 0;
     }
     if (item === 'beer') return beerNeed(tb);
-    return canPlaceFood(tb, item) && tb.incoming[item] === 0 ? 1 : 0;
+    return canPlaceFood(tb) && tb.incoming.potato === 0 && tb.incoming.sausage === 0 ? 1 : 0;
   }
   function findTarget(s) {
     let best = null, bestScore = -Infinity;
@@ -726,7 +732,7 @@
       const low = activeAt(tb).filter((c) => c.hasBeer && c.level < 0.35).length;
       while (s.count > 0 && tb.beerStock < low && freeSpace(tb) > 0) { tb.beerStock++; s.count--; n++; }
       if (n) floatText(tb.x, tb.y, '🍺 Prost!', '#fff6c2', 15, 3.2);
-    } else if (canPlaceFood(tb, s.item)) {
+    } else if (canPlaceFood(tb)) {
       tb.plates.push({ id: plateSeq++, item: s.item, bites: PLATE_BITES, max: PLATE_BITES, lastBite: S.time, reacted: false });
       addBill(tb, ITEMS[s.item].price);
       s.count--; n = 1; S.stats.served++;
@@ -799,6 +805,7 @@
     const total = tb.bill + tip;
     const guests = tb.seats.filter((seat) => seat.cust).length;
     S.sales += total; S.guests += guests; S.stats.paid++;
+    addPop(POP.paid + POP.fastTip * tipRate);
     floatText(tb.x, tb.y, `+${total}€` + (tip ? t('tip', { n: tip }) : ''), '#ffe066', 22, 3.4);
     Sound.register(total);
     let order = 0;
@@ -838,8 +845,14 @@
     while (S.trendIdx + 1 < tr.length && S.time >= tr[S.trendIdx + 1].t) { S.trendIdx++; S.trend = tr[S.trendIdx].item; }
     // 来店（台本の時刻になったら次の組。入口の行列が満杯のときは空くまで待つ）
     const gs = S.plan.groups;
-    if (S.nextGroup < gs.length && S.time >= gs[S.nextGroup].t && S.queue.length < QUEUE_SPOTS.length) {
-      makeGroup(gs[S.nextGroup]); S.nextGroup++; S.groupsCome++;
+    S.clock += dt * S.pop;
+    if (S.nextGroup < gs.length && S.clock >= gs[S.nextGroup].at) {
+      const plan = gs[S.nextGroup]; S.nextGroup++;
+      if (S.queue.length < QUEUE_SPOTS.length) { makeGroup(plan); S.groupsCome++; }
+      else { // 行列が満員：通り過ぎる（怒りには数えない）
+        S.stats.passed += plan.members.length;
+        floatText(DOOR.x - 60, DOOR.y + 40, t('passBy'), '#e8d8b8', 14, 4.4);
+      }
     }
     // 空いたテーブルへ案内
     while (S.queue.length) {
@@ -854,7 +867,8 @@
       g.queuePat -= dt;
       if (g.queuePat <= 0) {
         S.queue.splice(i, 1); g.done = true;
-        S.stats.angry += g.members.length;
+        S.stats.angry += g.members.length; S.stats.why.queue += g.members.length;
+        addPop(POP.queueGiveUp);
         g.members.forEach((c) => { c.angry = true; });
         floatText(g.members[0].x - 40, g.members[0].y, t('full'), '#ff5040', 24, 4.2, true);
         angryFx();
@@ -895,7 +909,8 @@
       if (tb.wantsCheck) {
         tb.checkPat -= dt;
         if (tb.checkPat <= 0) {
-          S.stats.angry += seated.length; S.stats.dine++;
+          S.stats.angry += seated.length; S.stats.dine++; S.stats.why.dine += seated.length;
+          addPop(POP.dine);
           floatText(tb.x, tb.y, t('dineDash', { n: tb.bill }), '#ff5040', 24, 3.6, true);
           angryFx();
           if (tb.checkBy) release(tb.checkBy);
@@ -1000,6 +1015,10 @@
     $('hud-guests').textContent = S.guests;
     $('hud-money').textContent = S.sales;
     $('hud-queue').textContent = S.queue.length;
+    const pop = Math.round(S.pop * 100);
+    $('hud-pop').textContent = pop;
+    $('hud-pop').parentElement.classList.toggle('hot', pop >= 130);
+    $('hud-pop').parentElement.classList.toggle('cold', pop <= 80);
     const free = MAX_STAFF - S.staff.length;
     $('hud-staff').textContent = '●'.repeat(free) + '○'.repeat(MAX_STAFF - free);
     document.querySelectorAll('.act').forEach((b) => { b.disabled = free <= 0 || !S.running; });
@@ -1075,7 +1094,7 @@
         octx.fillStyle = '#333'; octx.font = 'bold 15px sans-serif'; octx.textAlign = 'center'; octx.textBaseline = 'middle';
         octx.fillText(`${tb.bill}€`, 14, 0);
         octx.restore();
-      } else if (clearables(tb) && (freeSpace(tb) < 3 || tb.plates.some((pl) => pl.bites <= 0))) {
+      } else if (clearables(tb) && (freeSpace(tb) < 3 || tb.plates.some(isStale))) {
         const p = P(tb.x + 70, tb.y, 2.4);
         emoji('🧹', p.x, p.y, 16 * k);
       }
