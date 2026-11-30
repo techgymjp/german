@@ -581,7 +581,8 @@
     if (tb) tb.bill -= c.spent;
     S.stats.angry++; S.stats.why.thirst++; c.angry = true;
     addPop(POP.angry);
-    floatText(c.x, c.y, t('angry'), '#ff5040', 24, 3.8, true);
+    floatText(c.x, c.y, t('angryThirst'), '#ff5040', 22, 3.8, true);
+    if (tb) toast(t('whyThirst', { n: tb.id }));
     angryFx();
     leave(c);
     if (tb && !tb.seats.some((s) => s.cust)) freeTable(tb);
@@ -882,7 +883,8 @@
         S.stats.angry += g.members.length; S.stats.why.queue += g.members.length;
         addPop(POP.queueGiveUp);
         g.members.forEach((c) => { c.angry = true; });
-        floatText(g.members[0].x - 40, g.members[0].y, t('full'), '#ff5040', 24, 4.2, true);
+        floatText(g.members[0].x - 40, g.members[0].y, t('angryQueue'), '#ff5040', 22, 4.2, true);
+        toast(t('whyQueue', { n: g.members.length }));
         angryFx();
         g.members.forEach(leave);
         layoutQueue();
@@ -923,7 +925,8 @@
         if (tb.checkPat <= 0) {
           S.stats.angry += seated.length; S.stats.dine++; S.stats.why.dine += seated.length;
           addPop(POP.dine);
-          floatText(tb.x, tb.y, t('dineDash', { n: Math.round(tb.bill) }), '#ff5040', 24, 3.6, true);
+          floatText(tb.x, tb.y, t('dineDash', { n: Math.round(tb.bill) }), '#ff5040', 22, 3.6, true);
+          toast(t('whyDine', { n: tb.id }));
           angryFx();
           if (tb.checkBy) release(tb.checkBy);
           seated.forEach((c, i) => { c.angry = true; leave(c, i); });
@@ -988,7 +991,7 @@
         <div><span>${t('resGuests')}</span><b>${r.guests}</b>${r.newGuests ? `<em>${t('newBest')}</em>` : ''}</div>
         <div><span>${t('resSales')}</span><b>${r.sales}€</b>${r.newSales ? `<em>${t('newBest')}</em>` : ''}</div>
       </div>
-      <p class="small">${t('resStats', r.stats)}<br>${t('resUnpaid', { n: r.unpaid })}</p>
+      <p class="small">${t('resStats', r.stats)}<br>${t('resWhy', r.stats.why)}<br>${t('resUnpaid', { n: r.unpaid })}</p>
       <p class="small">${t('todayBest', { g: loadBest(r.dayKey).guests, s: loadBest(r.dayKey).sales })} ／ ${t('best', { g: best.guests, s: best.sales })}</p>
       <p class="small">${t('sameDay')}</p>
       <button class="primary" id="ov-retry">${t('retry')}</button>
@@ -1144,13 +1147,23 @@
       const s2 = 1 + Math.abs(Math.sin(S.time * 10 + c.bob)) * 0.25;
       emoji('💢', p.x + 10 * k, p.y - 4 * k, 22 * k * s2);
     }
-    // 浮かぶ文字
-    for (const e of S.effects) {
+    // 浮かぶ文字（重ならないよう、ぶつかるものは上へずらす）
+    const placed = [];
+    for (const tb of TABLES) if (tb.wantsCheck) { const p = P(tb.x, tb.y, 2.9); placed.push({ x0: p.x - 46 * k, x1: p.x + 46 * k, y0: p.y - 20 * k, y1: p.y + 18 * k }); }
+    const order = [...S.effects].sort((a, b) => b.life - a.life); // 新しい文字ほど元の位置を優先
+    for (const e of order) {
       const p = P(e.x, e.y, e.h);
       const age = 1 - e.life / e.max;
       octx.globalAlpha = Math.min(1, e.life / e.max * 1.8);
       octx.font = `bold ${e.size * k}px sans-serif, "Noto Color Emoji"`; octx.textAlign = 'center'; octx.textBaseline = 'middle';
-      const y = p.y - age * 40 * k;
+      const tw = octx.measureText(e.text).width, th = e.size * k * 1.15;
+      let y = p.y - age * 40 * k;
+      for (let tries = 0; tries < 8; tries++) {
+        const hit = placed.find((r) => p.x - tw / 2 < r.x1 && p.x + tw / 2 > r.x0 && y - th / 2 < r.y1 && y + th / 2 > r.y0);
+        if (!hit) break;
+        y = hit.y0 - th / 2 - 2;
+      }
+      placed.push({ x0: p.x - tw / 2, x1: p.x + tw / 2, y0: y - th / 2, y1: y + th / 2 });
       const x = p.x + (e.shake ? Math.sin(S.time * 55) * 3 * k * (1 - age) : 0);
       octx.lineWidth = 4; octx.strokeStyle = 'rgba(0,0,0,.7)'; octx.strokeText(e.text, x, y);
       octx.fillStyle = e.color; octx.fillText(e.text, x, y);

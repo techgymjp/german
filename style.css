@@ -64,7 +64,7 @@ body.game-page { overscroll-behavior: none; height: 100dvh; overflow: hidden; }
 #game { background: #24160c; }
 #hud2d { pointer-events: none; }
 #toast {
-  position: absolute; left: 50%; top: 12px; transform: translateX(-50%);
+  position: absolute; left: 50%; bottom: 12px; transform: translateX(-50%); max-width: 92%; text-overflow: ellipsis; overflow: hidden;
   background: rgba(0,0,0,.75); color: #fff; padding: 6px 14px; border-radius: 20px;
   font-size: 14px; pointer-events: none; opacity: 0; transition: opacity .2s; white-space: nowrap; z-index: 2;
 }
