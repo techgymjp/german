@@ -145,7 +145,7 @@
       time: 0, paused: false, running: false,
       customers: [], queue: [], staff: [], effects: [],
       groupsCome: 0, trend: 'sausage', dayKey: '', plan: null, nextGroup: 0, trendIdx: 0,
-      stats: { served: 0, angry: 0, paid: 0, dine: 0, waste: 0 },
+      stats: { served: 0, angry: 0, paid: 0, dine: 0, waste: 0 }, flash: 0,
     };
   }
 
@@ -236,8 +236,8 @@
   }
 
   // ===== 演出 =====
-  function floatText(x, y, text, color = '#fff', size = 18, h = 4.2) {
-    S.effects.push({ x, y, h, text, color, size, life: 1.5, max: 1.5 });
+  function floatText(x, y, text, color = '#fff', size = 18, h = 4.2, shake = false) {
+    S.effects.push({ x, y, h, text, color, size, shake, life: shake ? 2 : 1.5, max: shake ? 2 : 1.5 });
   }
   let toastTimer = 0;
   function toast(msg) {
@@ -320,7 +320,48 @@
     },
     clink() { this.tone(1760, 0.05, 'triangle', 0.05); this.tone(2093, 0.08, 'triangle', 0.04, 0.05); },
     coin() { this.tone(988, 0.08, 'square', 0.05); this.tone(1319, 0.15, 'square', 0.05, 0.08); },
+    // 会計のレジ：キーを打つ「カチャカチャ」→ドロワーが開く「ガシャン」→ベル「チーン」→硬貨「ジャラジャラ」
+    register(total = 50) {
+      [0, 0.07, 0.14].forEach((d) => { this.noise(0.03, 'bandpass', 3200, 0.16, d, 4); this.tone(1200, 0.02, 'square', 0.015, d); });
+      this.tone(90, 0.18, 'sine', 0.25, 0.24);                 // ドロワーが当たる低い音
+      this.noise(0.16, 'lowpass', 1400, 0.2, 0.22);            // ガシャン
+      this.noise(0.05, 'bandpass', 5200, 0.1, 0.3, 3);
+      // ベル（基音＋倍音、長めの余韻）
+      this.tone(2093, 1.3, 'sine', 0.12, 0.3);
+      this.tone(4186, 0.9, 'sine', 0.04, 0.3);
+      this.tone(6280, 0.5, 'sine', 0.018, 0.3);
+      // 硬貨（金額が大きいほど多め）
+      const n = Math.min(10, 3 + Math.floor(total / 40));
+      for (let i = 0; i < n; i++) {
+        const d = 0.5 + i * 0.045 + Math.random() * 0.03;
+        this.tone(3400 + Math.random() * 2200, 0.09, 'triangle', 0.035, d);
+        this.tone(5400 + Math.random() * 2400, 0.05, 'sine', 0.018, d + 0.004);
+      }
+    },
     angry() { this.tone(180, 0.25, 'sawtooth', 0.06); },
+    // 怒って帰る：テーブルを「ドン！」＋怒ったうなり「ブーッ」
+    angryLeave() {
+      this.tone(65, 0.25, 'sine', 0.4);                       // ドン！
+      this.noise(0.12, 'lowpass', 600, 0.3);
+      if (!this.on) return;
+      try {
+        const ac = this.ctx(); if (!ac) return;
+        const t0 = ac.currentTime + 0.12;
+        const o = ac.createOscillator(), lfo = ac.createOscillator(), lg = ac.createGain(), f = ac.createBiquadFilter(), g = ac.createGain();
+        o.type = 'sawtooth'; o.frequency.setValueAtTime(230, t0); o.frequency.exponentialRampToValueAtTime(95, t0 + 0.6);
+        lfo.frequency.value = 22; lg.gain.value = 14; lfo.connect(lg).connect(o.frequency); // ガラガラ声のふるえ
+        f.type = 'lowpass'; f.frequency.value = 1100;
+        g.gain.setValueAtTime(0.0001, t0); g.gain.exponentialRampToValueAtTime(0.13, t0 + 0.05); g.gain.exponentialRampToValueAtTime(0.0001, t0 + 0.65);
+        o.connect(f).connect(g).connect(ac.destination);
+        o.start(t0); lfo.start(t0); o.stop(t0 + 0.7); lfo.stop(t0 + 0.7);
+      } catch (_) { /* ignore */ }
+    },
+    // 出口のドアを「バタン！」
+    doorSlam() {
+      this.tone(55, 0.3, 'sine', 0.35);
+      this.noise(0.22, 'lowpass', 900, 0.28);
+      this.noise(0.06, 'bandpass', 2500, 0.1, 0.02, 2);
+    },
     open() { [262, 330, 392, 523].forEach((f, i) => this.tone(f, 0.15, 'square', 0.05, i * 0.12)); },
   };
 
@@ -517,12 +558,19 @@
     c.state = 'done'; c.hasBeer = false;
     floatText(c.x, c.y, t('enough'), '#cfe8ff', 13, 3.6);
   }
+  let lastSlam = -9;
+  // 怒って帰るときの演出：音＋画面のふちを赤く光らせる＋スマホを振動
+  function angryFx() {
+    Sound.angryLeave();
+    S.flash = 0.9;
+    if (navigator.vibrate) { try { navigator.vibrate([40, 40, 60]); } catch (_) { /* ignore */ } }
+  }
   function angryLeave(c) {
     const tb = c.table;
     if (tb) tb.bill -= c.spent;
     S.stats.angry++; c.angry = true;
-    floatText(c.x, c.y, t('angry'), '#ff6b5b', 16, 3.6);
-    Sound.angry();
+    floatText(c.x, c.y, t('angry'), '#ff5040', 24, 3.8, true);
+    angryFx();
     leave(c);
     if (tb && !tb.seats.some((s) => s.cust)) freeTable(tb);
   }
@@ -752,7 +800,7 @@
     const guests = tb.seats.filter((seat) => seat.cust).length;
     S.sales += total; S.guests += guests; S.stats.paid++;
     floatText(tb.x, tb.y, `+${total}€` + (tip ? t('tip', { n: tip }) : ''), '#ffe066', 22, 3.4);
-    Sound.coin();
+    Sound.register(total);
     let order = 0;
     tb.seats.forEach((seat) => { if (seat.cust) leave(seat.cust, order++); });
     freeTable(tb);
@@ -808,8 +856,8 @@
         S.queue.splice(i, 1); g.done = true;
         S.stats.angry += g.members.length;
         g.members.forEach((c) => { c.angry = true; });
-        floatText(g.members[0].x - 40, g.members[0].y, t('full'), '#ff6b5b', 16, 4);
-        Sound.angry();
+        floatText(g.members[0].x - 40, g.members[0].y, t('full'), '#ff5040', 24, 4.2, true);
+        angryFx();
         g.members.forEach(leave);
         layoutQueue();
       }
@@ -826,7 +874,11 @@
           break;
         case 'seated': updateSeated(c, dt); break;
         case 'leaving':
-          if (walk(c, dt, CUST_SPEED * 1.2)) c.state = 'gone';
+          // 怒った客はずかずかと早足で帰り、出口でドアをバタン！
+          if (walk(c, dt, CUST_SPEED * (c.angry ? 1.6 : 1.2))) {
+            c.state = 'gone';
+            if (c.angry && S.time - lastSlam > 0.6) { lastSlam = S.time; Sound.doorSlam(); S.flash = Math.max(S.flash, 0.25); }
+          }
           break;
       }
     }
@@ -844,8 +896,8 @@
         tb.checkPat -= dt;
         if (tb.checkPat <= 0) {
           S.stats.angry += seated.length; S.stats.dine++;
-          floatText(tb.x, tb.y, t('dineDash', { n: tb.bill }), '#ff6b5b', 18, 3.4);
-          Sound.angry();
+          floatText(tb.x, tb.y, t('dineDash', { n: tb.bill }), '#ff5040', 24, 3.6, true);
+          angryFx();
           if (tb.checkBy) release(tb.checkBy);
           seated.forEach((c, i) => { c.angry = true; leave(c, i); });
           freeTable(tb);
@@ -857,6 +909,7 @@
     S.staff = S.staff.filter((s) => s.state !== 'gone');
     // 演出
     for (const e of S.effects) e.life -= dt;
+    S.flash = Math.max(0, S.flash - dt);
     S.effects = S.effects.filter((e) => e.life > 0);
   }
 
@@ -965,7 +1018,7 @@
         seated, faceZ: seated ? (c.seat.y < c.table.y ? 1 : -1) : undefined,
         sip: isSipping(c), level: c.level,
         mood: angry ? 'angry' : thirsty ? 'meh' : (c.state === 'done' || c.hasBeer) ? 'happy' : null,
-        flush: c.drunk * 0.12 + (c.hasBeer ? 0.05 : 0),
+        flush: c.angry ? 0.95 : c.drunk * 0.12 + (c.hasBeer ? 0.05 : 0),
       }, S.time);
     }
     for (let i = 0; i < MAX_STAFF; i++) {
@@ -1035,6 +1088,13 @@
       octx.fillStyle = '#fff'; octx.font = `bold ${13 * k}px sans-serif`; octx.textAlign = 'center'; octx.textBaseline = 'middle';
       octx.fillText(`×${s.count}`, p.x, p.y + 1);
     }
+    // 怒って帰るお客さんの頭上に💢
+    for (const c of S.customers) {
+      if (!c.angry || c.state !== 'leaving') continue;
+      const p = P(c.x, c.y, 4.0);
+      const s2 = 1 + Math.abs(Math.sin(S.time * 10 + c.bob)) * 0.25;
+      emoji('💢', p.x + 10 * k, p.y - 4 * k, 22 * k * s2);
+    }
     // 浮かぶ文字
     for (const e of S.effects) {
       const p = P(e.x, e.y, e.h);
@@ -1042,9 +1102,17 @@
       octx.globalAlpha = Math.min(1, e.life / e.max * 1.8);
       octx.font = `bold ${e.size * k}px sans-serif, "Noto Color Emoji"`; octx.textAlign = 'center'; octx.textBaseline = 'middle';
       const y = p.y - age * 40 * k;
-      octx.lineWidth = 4; octx.strokeStyle = 'rgba(0,0,0,.7)'; octx.strokeText(e.text, p.x, y);
-      octx.fillStyle = e.color; octx.fillText(e.text, p.x, y);
+      const x = p.x + (e.shake ? Math.sin(S.time * 55) * 3 * k * (1 - age) : 0);
+      octx.lineWidth = 4; octx.strokeStyle = 'rgba(0,0,0,.7)'; octx.strokeText(e.text, x, y);
+      octx.fillStyle = e.color; octx.fillText(e.text, x, y);
       octx.globalAlpha = 1;
+    }
+    // 怒って帰ったときに画面のふちを赤く光らせる
+    if (S.flash > 0) {
+      const a = Math.min(1, S.flash / 0.5);
+      const g = octx.createRadialGradient(w / 2, h / 2, Math.min(w, h) * 0.22, w / 2, h / 2, Math.max(w, h) * 0.62);
+      g.addColorStop(0, 'rgba(230,25,15,0)'); g.addColorStop(1, `rgba(230,25,15,${0.75 * a})`);
+      octx.fillStyle = g; octx.fillRect(0, 0, w, h);
     }
     if (S.paused && S.running) {
       octx.fillStyle = 'rgba(0,0,0,.45)'; octx.fillRect(0, 0, w, h);
