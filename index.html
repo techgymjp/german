@@ -2,41 +2,49 @@
 <html lang="ja">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<title>オクトーバーフェスト</title>
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#2b1a10">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<title>Oktoberfest</title>
 <link rel="stylesheet" href="style.css">
 </head>
-<body>
+<body class="game-page">
 <div id="app">
   <header id="hud">
-    <h1>🍺 オクトーバーフェスト</h1>
+    <h1>🍺 <span data-i18n="title">オクトーバーフェスト</span></h1>
     <div class="stats">
-      <span class="stat timer" title="閉店までの残り時間">⏰ <b id="hud-time">3:00</b></span>
-      <span class="stat" title="会計した客数">👥 <b id="hud-guests">0</b>人</span>
-      <span class="stat" title="売上">💶 <b id="hud-money">0</b>€</span>
-      <span class="stat" title="入口で待っている組数">🚪 待ち <b id="hud-queue">0</b>組</span>
-      <span class="stat staff" title="待機中のスタッフ">🧑‍🍳 <span id="hud-staff"></span></span>
+      <span class="stat timer" data-i18n-title="hudTime">⏰ <b id="hud-time">3:00</b></span>
+      <span class="stat" data-i18n-title="hudGuests">👥 <b id="hud-guests">0</b><span data-i18n="unitGuests">人</span></span>
+      <span class="stat" data-i18n-title="hudSales">💶 <b id="hud-money">0</b>€</span>
+      <span class="stat" data-i18n-title="hudQueue">🚪 <span class="lbl" data-i18n="queueLabel">待ち</span> <b id="hud-queue">0</b><span data-i18n="unitGroups">組</span></span>
+      <span class="stat staff" data-i18n-title="hudStaff">🧑‍🍳 <span id="hud-staff"></span></span>
     </div>
     <div class="ctrl">
-      <button id="btn-pause" title="一時停止 (P)">⏸</button>
-      <button id="btn-sound" title="サウンド">🔊</button>
+      <div class="lang-switch" data-i18n-title="language"></div>
+      <a class="icon-btn" href="howto.html" data-i18n-title="howto">?</a>
+      <button id="btn-pause" class="icon-btn" data-i18n-title="pause">⏸</button>
+      <button id="btn-sound" class="icon-btn" data-i18n-title="sound">🔊</button>
     </div>
   </header>
 
   <div id="stage">
-    <canvas id="game" width="960" height="640"></canvas>
+    <canvas id="game"></canvas>
+    <canvas id="hud2d"></canvas>
     <div id="toast"></div>
-    <div id="overlay"></div>
   </div>
 
   <nav id="actions">
-    <button class="act" data-item="beer"><span class="ic">🍺</span><span class="nm">ビール ×8</span><kbd>1</kbd></button>
-    <button class="act" data-item="potato"><span class="ic">🍟</span><span class="nm">ポテト ×3</span><kbd>2</kbd></button>
-    <button class="act" data-item="sausage"><span class="ic">🌭</span><span class="nm">ソーセージ ×3</span><kbd>3</kbd></button>
-    <button class="act" data-item="check"><span class="ic">💶</span><span class="nm">会計</span><kbd>4</kbd></button>
+    <button class="act" data-item="beer"><span class="ic">🍺</span><span class="nm"><span data-i18n="beer">ビール</span> ×8</span><kbd>1</kbd></button>
+    <button class="act" data-item="potato"><img class="ic" src="potato.svg" alt=""><span class="nm"><span data-i18n="potato">ジャーマンポテト</span> ×3</span><kbd>2</kbd></button>
+    <button class="act" data-item="sausage"><img class="ic" src="sausage.svg" alt=""><span class="nm"><span data-i18n="sausage">ソーセージ</span> ×3</span><kbd>3</kbd></button>
+    <button class="act" data-item="check"><span class="ic">🧑‍🍳</span><span class="nm" data-i18n="check">会計・片付け</span><kbd>4</kbd></button>
   </nav>
-  <p id="hint">ボタンを押すとスタッフが料理を持って店内を回り、欲しがっているお客さんに配ります（スタッフは同時に4人まで）</p>
+  <p id="hint" data-i18n="hint"></p>
 </div>
+<div id="overlay"></div>
+<script src="vendor/three.min.js"></script>
+<script src="i18n.js"></script>
+<script src="scene3d.js"></script>
 <script src="game.js"></script>
 </body>
 </html>

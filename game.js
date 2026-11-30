@@ -1,74 +1,143 @@
 'use strict';
 /*
- * オクトーバーフェスト — ドイツのビアパブを舞台にした接客タワーディフェンス
- * - 4人席のテーブルが6卓
- * - ボタン（ビール/ポテト/ソーセージ/会計）でスタッフを送り出す
- * - スタッフは同時に4人まで。持てる数だけ持って店内を回り、欲しがっている客に配る
+ * オクトーバーフェスト — ドイツのビアパブを舞台にした接客ゲーム（3D）
+ * - 4人掛けの大テーブルが6卓。客は2〜4人組で次々にやってくる
+ * - ボタン（ビール/ジャーマンポテト/ソーセージ/人）でスタッフを送り出す（同時に4人まで）
+ * - 客は注文しない。来たものを飲み食いする。ジョッキが空いた客にビールを出せば飲む
+ * - 空いたジョッキはテーブルに溜まり、空いた皿は下げないと新しい料理を置けない
+ * - 「人」ボタンのスタッフは会計が最優先。手が空いたら空き皿・進まない皿・空きジョッキを下げる
+ * - 持ち時間3分で閉店。会計した客数と売上を競う
  */
 (() => {
-  // ===== 設定 =====
-  const W = 960, H = 640;
+  // ===== 設定（バランス調整用） =====
   const MAX_STAFF = 4;
   const GAME_TIME = 180;        // 秒：持ち時間3分で閉店
   const TREND_MIN = 25, TREND_MAX = 45; // 秒：ソーセージ/ポテトの流行が切り替わる間隔
-  const TREND_BIAS = 0.8;       // 流行中の料理が頼まれる確率
   const ITEMS = {
-    beer:    { name: 'ビール',     icon: '🍺', price: 6, carry: 8 },
-    potato:  { name: 'ポテト',     icon: '🍟', price: 4, carry: 3 },
-    sausage: { name: 'ソーセージ', icon: '🌭', price: 5, carry: 3 },
-    check:   { name: '会計',       icon: '💶', price: 0, carry: Infinity },
+    beer:    { price: 6,  carry: 8 },         // 1杯ごと
+    potato:  { price: 8,  carry: 3 },         // 1皿ごと（ジャーマンポテト）
+    sausage: { price: 10, carry: 3 },         // 1皿ごと（ソーセージ盛り）
+    check:   { price: 0,  carry: Infinity },  // 人：会計＋片付け
   };
-  const STAFF_SPEED = 150;      // px/s
-  const CUST_SPEED = 110;
-  const ITEM_PATIENCE = 26;     // 秒：注文を待てる時間
-  const CHECK_PATIENCE = 22;    // 秒：会計を待てる時間
-  const QUEUE_PATIENCE = 40;    // 秒：入口で席を待てる時間
-  const ROAM_IDLE = 4;          // 秒：配る相手がいないときに店内を回ってから戻るまで
-  const SERVE_TIME = 0.35;      // 秒：1人に渡す時間
-  const FOOD_PATIENCE = 18;     // 秒：食べ物を待つ時間（過ぎると諦める）
-  const PACE_DECAY = 0.78;      // ジョッキ1杯ごとに飲むペースが落ちる
-  const PACE_FOOD = 0.6;        // これを下回ると食べ物を欲しがる
-  const PACE_DONE = 0.32;       // これを下回るともう頼まない
-  const PACE_FOOD_BOOST = 0.45; // 食べ物でペースが回復
-  const PACE_MAX = 1.1;
+  const STAFF_SPEED = 160;      // px/s
+  const CUST_SPEED = 120;
+  const BEER_TIME = 4;          // 秒：ペース1.0でジョッキ1杯を飲み干す時間
+  const THIRST_PATIENCE = 22;   // 秒：ジョッキが空のまま待てる時間（過ぎると怒って帰る）
+  const CHECK_PATIENCE = 22;    // 秒：会計を待てる時間（過ぎると食い逃げ）
+  const QUEUE_PATIENCE = 35;    // 秒：入口で席を待てる時間
+  const ROAM_IDLE = 3;          // 秒：届け先がないときに店内を回ってから戻るまで
+  const SERVE_TIME = 0.3;       // 秒：1つ置く時間
+  const PACE_DECAY = 0.8;       // 1杯飲むごとにペースが落ちる
+  const PACE_SLOW = 0.6;        // これを下回ると🐢（食べ物が欲しい頃合い）
+  const PACE_DONE = 0.45;       // これを下回ると「もう頼まない」
+  const PACE_MAX = 1.15;
+  const PLATE_BITES = 5;        // 1皿を何口で食べきるか
+  const STALE_TIME = 12;        // 秒：この間だれも手をつけない皿は「進んでいない皿」
+  const TABLE_CAP = 10;         // テーブルに置ける量（皿=2、ジョッキ=1）
+  const BITE_GOOD = { pace: 0.1, beers: 0.25, every: [2, 3] };   // 流行中の料理：よく食べ、ビールが捗る
+  const BITE_MEH  = { pace: 0.03, beers: 0.05, every: [7, 9] };  // 流行外の料理：あまり手が伸びない
+  const SPAWN_FIRST = 1.0;      // 秒：開店直後の来店間隔
+  const SPAWN_MIN = 3.0, SPAWN_MAX = 5.5; // 秒：通常の来店間隔（次々に来る）
 
-  const AISLE_Y = 320;
-  const DOOR = { x: 905, y: 30 };
-  const BAR_FRONT_X = 160;
   const SHIRTS = ['#e9573f', '#3bafda', '#8cc152', '#f6bb42', '#967adc', '#d770ad', '#37bc9b', '#ffffff', '#434a54'];
   const SKINS = ['#f6d1ad', '#eab98d', '#c98e5f', '#8d5a3b', '#fbe0c8'];
   const HAIRS = ['#3b2314', '#7a4a21', '#d9a441', '#1c1c1c', '#b0472a', '#9a9a9a'];
 
-
   const cv = document.getElementById('game');
-  const ctx = cv.getContext('2d');
+  const ov = document.getElementById('hud2d');
+  const octx = ov.getContext('2d');
   const $ = (id) => document.getElementById(id);
+  const t = (k, v) => I18N.t(k, v);
+  const has3D = !!(window.THREE && Scene3D.init(cv));
 
-  // ===== レイアウト =====
-  const TABLES = [];
-  [185, 455].forEach((y, r) => {
-    [330, 530, 730].forEach((x, c) => {
-      TABLES.push({
-        id: r * 3 + c + 1, x, y, w: 130, h: 62,
-        seats: [
-          { x: x - 35, y: y - 58, cust: null }, { x: x + 35, y: y - 58, cust: null },
-          { x: x - 35, y: y + 58, cust: null }, { x: x + 35, y: y + 58, cust: null },
-        ],
-        group: null, wantsCheck: false, checkPat: 0, checkMax: CHECK_PATIENCE, bill: 0,
-        service: { x: x - 100, y },
-      });
-    });
-  });
-  const STAFF_HOME = [210, 280, 360, 430].map((y) => ({ x: BAR_FRONT_X, y }));
-  const QUEUE_SPOTS = [0, 1, 2, 3].map((i) => ({ x: 900, y: 100 + i * 55 }));
+  // ===== レイアウト（横長：PC・横持ち／縦長：スマホ縦持ち） =====
+  let W = 960, H = 640, PORTRAIT = false, L = null;
+  let TABLES = [], STAFF_HOME = [], QUEUE_SPOTS = [], DOOR = { x: 0, y: 0 };
+  function makeTable(id, x, y, service) {
+    return {
+      id, x, y, w: 160, h: 90,
+      seats: [
+        { x: x - 42, y: y - 78, cust: null }, { x: x + 42, y: y - 78, cust: null },
+        { x: x - 42, y: y + 78, cust: null }, { x: x + 42, y: y + 78, cust: null },
+      ],
+      service, group: null, wantsCheck: false, checkPat: 0, checkMax: CHECK_PATIENCE, bill: 0, preBill: 0,
+      checkBy: null, clearBy: null,
+      beerStock: 0, emptyMugs: 0, plates: [], incoming: { beer: 0, potato: 0, sausage: 0 },
+    };
+  }
+  // 横長：テーブル 3列×2段（密集）、横方向の通路、左にバー
+  function landscapeLayout() {
+    const AY = 322, door = { x: 900, y: 30 };
+    const tables = [];
+    [190, 455].forEach((y, r) => [355, 550, 745].forEach((x, c) => tables.push(makeTable(r * 3 + c + 1, x, y, { x: x - 98, y }))));
+    return {
+      W: 960, H: 640, tables, door, bar: 'left',
+      staffHome: [200, 280, 370, 450].map((y) => ({ x: 165, y })),
+      queue: [0, 1, 2, 3].map((i) => ({ x: 900, y: 110 + i * 62 })),
+      route: (f, to) => [{ x: f.x, y: AY }, { x: to.x, y: AY }, { x: to.x, y: to.y }],
+      dist: (f, to) => Math.abs(to.x - f.x) + Math.abs(AY - f.y) + Math.abs(to.y - AY),
+      enter: (c, seat, tb) => {
+        const side = tb.x + 98;
+        return [{ x: c.x, y: AY }, { x: side, y: AY }, { x: side, y: seat.y }, { x: seat.x, y: seat.y }];
+      },
+      exit: (c, tb) => {
+        const side = tb.x + 98;
+        return [{ x: side, y: c.y }, { x: side, y: AY }, { x: door.x, y: AY }, { x: door.x, y: door.y - 50 }];
+      },
+    };
+  }
+  // 縦長：テーブル 2列×3段、縦方向の通路、下にバー
+  function portraitLayout() {
+    const AX = 300, QX = 555, door = { x: QX, y: 30 };
+    const tables = [];
+    [190, 440, 690].forEach((y, r) => [180, 420].forEach((x, c) => tables.push(makeTable(r * 2 + c + 1, x, y, { x: c ? AX + 22 : AX - 22, y }))));
+    const gapY = (p, tb) => (p.y < tb.y ? tb.y - 78 - 48 : tb.y + 78 + 48);
+    return {
+      W: 600, H: 900, tables, door, bar: 'bottom',
+      staffHome: [140, 220, 380, 460].map((x) => ({ x, y: 820 })),
+      queue: [0, 1, 2, 3].map((i) => ({ x: QX, y: 110 + i * 62 })),
+      route: (f, to) => [{ x: AX, y: f.y }, { x: AX, y: to.y }, { x: to.x, y: to.y }],
+      dist: (f, to) => Math.abs(AX - f.x) + Math.abs(to.y - f.y) + Math.abs(to.x - AX),
+      enter: (c, seat, tb) => {
+        const gy = gapY(seat, tb);
+        return [{ x: c.x, y: gy }, { x: seat.x, y: gy }, { x: seat.x, y: seat.y }];
+      },
+      exit: (c, tb) => {
+        const gy = gapY(c, tb);
+        return [{ x: c.x, y: gy }, { x: QX, y: gy }, { x: QX, y: door.y - 50 }];
+      },
+    };
+  }
+  const wantPortrait = () => window.innerHeight > window.innerWidth * 1.05;
+  function applyLayout(force) {
+    const p = wantPortrait();
+    if (L && p === PORTRAIT && !force) return false;
+    PORTRAIT = p;
+    L = p ? portraitLayout() : landscapeLayout();
+    W = L.W; H = L.H; TABLES = L.tables; STAFF_HOME = L.staffHome; QUEUE_SPOTS = L.queue; DOOR = L.door;
+    document.documentElement.style.setProperty('--ar', String(W / H));
+    document.body.classList.toggle('portrait', p);
+    if (has3D) Scene3D.build(L);
+    resizeCanvases();
+    return true;
+  }
+  function resizeCanvases() {
+    const dpr = Math.min(window.devicePixelRatio || 1, 2);
+    const w = cv.clientWidth, h = cv.clientHeight;
+    if (!w || !h) return;
+    ov.width = Math.round(w * dpr); ov.height = Math.round(h * dpr);
+    octx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    if (has3D) Scene3D.fitCamera();
+  }
 
   // ===== 状態 =====
   let S;
+  let plateSeq = 1;
   function newState() {
     return {
       timeLeft: GAME_TIME, sales: 0, guests: 0,
       time: 0, paused: false, running: false,
-      customers: [], groups: [], queue: [], staff: [], effects: [],
+      customers: [], queue: [], staff: [], effects: [],
       spawnTimer: 0, groupsCome: 0, trend: 'sausage', trendTimer: 0,
       stats: { served: 0, angry: 0, paid: 0, dine: 0 },
     };
@@ -82,20 +151,12 @@
     for (let i = 0; i < items.length; i++) { r -= weights[i]; if (r <= 0) return items[i]; }
     return items[items.length - 1];
   }
-  const staffSpeed = () => STAFF_SPEED;
-  const patienceMul = () => 1;
-  const priceOf = (item) => ITEMS[item].price;
 
-  // 通路を経由する経路
-  function routeTo(from, to) {
-    return [{ x: from.x, y: AISLE_Y }, { x: to.x, y: AISLE_Y }, { x: to.x, y: to.y }];
-  }
   function stepPath(e, dt, speed) {
     let rem = speed * dt;
     while (rem > 0 && e.path.length) {
       const p = e.path[0];
       const dx = p.x - e.x, dy = p.y - e.y, d = Math.hypot(dx, dy);
-      if (Math.abs(dx) > 0.5) e.face = dx < 0 ? -1 : 1;
       if (d <= rem) { e.x = p.x; e.y = p.y; e.path.shift(); rem -= d; }
       else { e.x += dx / d * rem; e.y += dy / d * rem; rem = 0; }
     }
@@ -104,54 +165,185 @@
   }
 
   // ===== 演出 =====
-  function floatText(x, y, text, color = '#fff', size = 18) {
-    S.effects.push({ x, y, text, color, size, life: 1.4, max: 1.4 });
+  function floatText(x, y, text, color = '#fff', size = 18, h = 4.2) {
+    S.effects.push({ x, y, h, text, color, size, life: 1.5, max: 1.5 });
   }
   let toastTimer = 0;
   function toast(msg) {
-    const t = $('toast'); t.textContent = msg; t.classList.add('show');
-    clearTimeout(toastTimer); toastTimer = setTimeout(() => t.classList.remove('show'), 1600);
+    const el = $('toast'); el.textContent = msg; el.classList.add('show');
+    clearTimeout(toastTimer); toastTimer = setTimeout(() => el.classList.remove('show'), 1600);
   }
 
-  // ===== サウンド =====
+  // ===== サウンド（効果音） =====
   const Sound = {
     ac: null, on: true,
+    ctx() {
+      if (!this.ac) {
+        const AC = window.AudioContext || window.webkitAudioContext;
+        if (!AC) return null;
+        this.ac = new AC();
+      }
+      if (this.ac.state === 'suspended') this.ac.resume();
+      return this.ac;
+    },
     tone(freq, dur = 0.12, type = 'square', vol = 0.06, delay = 0) {
       if (!this.on) return;
       try {
-        this.ac = this.ac || new (window.AudioContext || window.webkitAudioContext)();
-        const t = this.ac.currentTime + delay;
-        const o = this.ac.createOscillator(), g = this.ac.createGain();
+        const ac = this.ctx(); if (!ac) return;
+        const t0 = ac.currentTime + delay;
+        const o = ac.createOscillator(), g = ac.createGain();
         o.type = type; o.frequency.value = freq;
-        g.gain.setValueAtTime(vol, t); g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
-        o.connect(g).connect(this.ac.destination); o.start(t); o.stop(t + dur);
+        g.gain.setValueAtTime(vol, t0); g.gain.exponentialRampToValueAtTime(0.0001, t0 + dur);
+        o.connect(g).connect(ac.destination); o.start(t0); o.stop(t0 + dur);
       } catch (_) { /* 音が出なくてもゲームは続ける */ }
     },
     send() { this.tone(523, 0.08); this.tone(784, 0.1, 'square', 0.05, 0.07); },
     serve() { this.tone(880, 0.07, 'triangle', 0.08); },
+    clink() { this.tone(1760, 0.05, 'triangle', 0.05); this.tone(2093, 0.08, 'triangle', 0.04, 0.05); },
     coin() { this.tone(988, 0.08, 'square', 0.05); this.tone(1319, 0.15, 'square', 0.05, 0.08); },
     angry() { this.tone(180, 0.25, 'sawtooth', 0.06); },
     open() { [262, 330, 392, 523].forEach((f, i) => this.tone(f, 0.15, 'square', 0.05, i * 0.12)); },
   };
 
+  // ===== BGM：ブラスバンド風ポルカ（オリジナル曲・WebAudioで生成） =====
+  const BGM = (() => {
+    const midi = (n) => 440 * Math.pow(2, (n - 69) / 12);
+    // ヘ長調、2/4拍子、8分音符単位。1小節 = 4ステップ
+    const CH = { F: [53, 57, 60], C: [48, 52, 55], Bb: [46, 50, 53] };
+    const ROOT = { F: [41, 48], C: [36, 43], Bb: [46, 41] }; // ウンパの「ウン」：根音と5度
+    const PROG = ['F', 'F', 'C', 'C', 'F', 'F', 'C', 'F', 'Bb', 'Bb', 'F', 'F', 'C', 'C', 'F', 'F'];
+    const _ = null;
+    const MEL = [
+      72, 69, 65, 69, 72, _, 74, 72, 70, 67, 64, 67, 70, _, 72, 70,
+      69, 72, 77, 76, 74, 72, 69, 72, 70, 69, 67, 64, 65, _, 65, _,
+      74, _, 74, 72, 70, 74, 77, 74, 72, _, 72, 70, 69, 72, 77, 72,
+      70, _, 72, 74, 76, 74, 72, 70, 69, 72, 69, 67, 65, _, _, _,
+    ];
+    let master = null, noise = null, timer = null, step = 0, next = 0, playing = false, tempo = 138;
+
+    function env(ac, out, type, freq, t0, dur, vol, filt) {
+      const o = ac.createOscillator(), g = ac.createGain();
+      o.type = type; o.frequency.value = freq;
+      g.gain.setValueAtTime(0.0001, t0);
+      g.gain.exponentialRampToValueAtTime(vol, t0 + 0.012);
+      g.gain.exponentialRampToValueAtTime(0.0001, t0 + dur);
+      let node = o;
+      if (filt) { const f = ac.createBiquadFilter(); f.type = 'lowpass'; f.frequency.value = filt; node.connect(f); node = f; }
+      node.connect(g).connect(out);
+      o.start(t0); o.stop(t0 + dur + 0.02);
+    }
+    function hat(ac, t0) {
+      if (!noise) {
+        noise = ac.createBuffer(1, ac.sampleRate * 0.1, ac.sampleRate);
+        const d = noise.getChannelData(0);
+        for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
+      }
+      const s = ac.createBufferSource(), f = ac.createBiquadFilter(), g = ac.createGain();
+      s.buffer = noise; f.type = 'highpass'; f.frequency.value = 6000;
+      g.gain.setValueAtTime(0.05, t0); g.gain.exponentialRampToValueAtTime(0.0001, t0 + 0.05);
+      s.connect(f).connect(g).connect(master); s.start(t0); s.stop(t0 + 0.06);
+    }
+    function schedule(ac) {
+      const eighth = 60 / tempo / 2;
+      while (next < ac.currentTime + 0.15) {
+        const bar = Math.floor(step / 4) % PROG.length, beat = step % 4, chord = PROG[bar];
+        // チューバ（ウン）
+        if (beat === 0 || beat === 2) {
+          const n = ROOT[chord][beat === 0 ? 0 : 1];
+          env(ac, master, 'triangle', midi(n), next, eighth * 1.6, 0.34);
+          env(ac, master, 'sawtooth', midi(n), next, eighth * 0.9, 0.05, 500);
+        }
+        // アコーディオン（パ）
+        if (beat === 1 || beat === 3) {
+          CH[chord].forEach((n) => {
+            env(ac, master, 'sawtooth', midi(n + 12) * 1.003, next, eighth * 0.7, 0.03, 1800);
+            env(ac, master, 'square', midi(n + 12) * 0.997, next, eighth * 0.7, 0.018, 1400);
+          });
+          hat(ac, next);
+        }
+        // メロディ（クラリネット/トランペット風）
+        const m = MEL[step % MEL.length];
+        if (m) {
+          env(ac, master, 'square', midi(m), next, eighth * 0.85, 0.045, 2600);
+          env(ac, master, 'sawtooth', midi(m) * 1.004, next, eighth * 0.85, 0.02, 3200);
+        }
+        next += eighth;
+        step++;
+      }
+    }
+    return {
+      start() {
+        if (playing || !Sound.on) return;
+        const ac = Sound.ctx(); if (!ac) return;
+        if (!master) { master = ac.createGain(); master.connect(ac.destination); }
+        master.gain.cancelScheduledValues(ac.currentTime);
+        master.gain.setValueAtTime(0.5, ac.currentTime);
+        playing = true; step = 0; next = ac.currentTime + 0.1;
+        timer = setInterval(() => schedule(ac), 50);
+      },
+      stop() {
+        if (!playing) return;
+        playing = false; clearInterval(timer); timer = null;
+        if (master && Sound.ac) master.gain.setTargetAtTime(0.0001, Sound.ac.currentTime, 0.05);
+      },
+      setTempo(bpm) { tempo = bpm; },
+      get playing() { return playing; },
+    };
+  })();
+
+  // ===== 人物の見た目 =====
+  const OUTFITS = ['dirndl', 'trachten', 'tshirt', 'tshirt', 'jacket', 'trachten', 'dirndl'];
+  const DIRNDL_COLORS = ['#b8323a', '#2f6d4f', '#2a4f8f', '#7b3f8c', '#c0682a', '#1f2a44'];
+  const APRON_COLORS = ['#f3d9e4', '#e8eef9', '#fff3c9', '#e3f1e3', '#f6e1d0'];
+  const CHECKS = ['#c0392b', '#2a6fb5', '#2e8b57', '#7d3c98', '#d35400'];
+  function makeLook() {
+    const outfit = pick(OUTFITS);
+    const fem = outfit === 'dirndl' || (outfit !== 'trachten' && Math.random() < 0.4);
+    const hairStyles = fem ? ['long', 'braids', 'bun', 'long', 'curly'] : ['short', 'short', 'bald', 'curly', 'short'];
+    return {
+      outfit, fem,
+      skin: pick(SKINS), hair: pick(HAIRS), hairStyle: pick(hairStyles),
+      shirt: pick(SHIRTS), check: pick(CHECKS),
+      dirndl: pick(DIRNDL_COLORS), apron: pick(APRON_COLORS),
+      beard: !fem && Math.random() < 0.35 ? pick(['full', 'mustache']) : null,
+      glasses: Math.random() < 0.18,
+      hat: outfit === 'trachten' && Math.random() < 0.45 ? 'tyrol' : (outfit === 'dirndl' && Math.random() < 0.35 ? 'flowers' : null),
+      blinkSeed: Math.random() * 10,
+    };
+  }
+  const STAFF_LOOKS = [
+    { outfit: 'dirndl', fem: true, skin: '#f6d1ad', hair: '#d9a441', hairStyle: 'braids', dirndl: '#1f4d2e', apron: '#ffffff', blinkSeed: 1 },
+    { outfit: 'trachten', fem: false, skin: '#eab98d', hair: '#5a3417', hairStyle: 'short', check: '#2a6fb5', blinkSeed: 2 },
+    { outfit: 'dirndl', fem: true, skin: '#c98e5f', hair: '#1c1c1c', hairStyle: 'bun', dirndl: '#8c1c2b', apron: '#ffffff', blinkSeed: 3 },
+    { outfit: 'trachten', fem: false, skin: '#fbe0c8', hair: '#b0472a', hairStyle: 'curly', check: '#c0392b', beard: 'mustache', blinkSeed: 4 },
+  ];
+
+  // ===== テーブルの状態 =====
+  const isStale = (p) => p.bites <= 0 || S.time - p.lastBite > STALE_TIME;
+  const used = (tb) => tb.plates.length * 2 + tb.emptyMugs + tb.beerStock;
+  const freeSpace = (tb) => TABLE_CAP - used(tb);
+  const clearables = (tb) => tb.emptyMugs + tb.plates.filter(isStale).length;
+  const activeAt = (tb) => tb.seats.filter((s) => s.cust && s.cust.state === 'seated').map((s) => s.cust);
+  // ときどきジョッキを口に運ぶ
+  const isSipping = (c) => c.state === 'seated' && c.hasBeer && ((S.time * 0.45 + c.bob) % 1) < 0.16;
+  function addBill(tb, amount) { if (tb.group) tb.bill += amount; else tb.preBill += amount; }
+
   // ===== 客 =====
   function makeGroup() {
     const late = Math.min(1, S.time / GAME_TIME);
-    const size = pickWeighted([2, 3, 4], [0.45 - 0.2 * late, 0.3, 0.25 + 0.2 * late]);
+    const size = pickWeighted([2, 3, 4], [0.4 - 0.15 * late, 0.32, 0.28 + 0.15 * late]);
     const g = { members: [], table: null, queuePat: QUEUE_PATIENCE, queueMax: QUEUE_PATIENCE, done: false };
     for (let i = 0; i < size; i++) {
       const c = {
-        group: g, x: DOOR.x + rand(-8, 8), y: DOOR.y, path: [], face: -1, moving: false,
-        state: 'queue', want: null, patience: 0, patMax: 1, spent: 0,
-        // ビールの進み具合：最初は勢いよく飲み、だんだん鈍る。食べ物で回復
-        beersLeft: randi(3, 5), foodLeft: randi(1, 2), pace: 1, drinkTimer: 0, drinkMax: 1,
-        food: null, foodTimer: 0, firstBeer: true,
-        seat: null, table: null, reservedBy: null, bob: Math.random() * 6,
-        shirt: pick(SHIRTS), skin: pick(SKINS), hair: pick(HAIRS), hat: Math.random() < 0.3,
+        group: g, x: DOOR.x + rand(-8, 8), y: DOOR.y - 20, path: [], moving: false,
+        state: 'queue', seat: null, table: null, bob: Math.random() * 6,
+        // ジョッキ：hasBeer/level(1→0)。最初は勢いよく飲み、1杯ごとにペースが落ちる
+        hasBeer: false, level: 0, pace: 1, drunk: 0, maxBeers: rand(3, 4.5),
+        thirst: 0, thirstMax: 1, biteTimer: rand(1, 2), spent: 0, angry: false,
+        look: makeLook(),
       };
       g.members.push(c); S.customers.push(c);
     }
-    S.groups.push(g);
     S.queue.push(g);
     layoutQueue();
   }
@@ -159,245 +351,285 @@
     S.queue.forEach((g, i) => {
       const spot = QUEUE_SPOTS[Math.min(i, QUEUE_SPOTS.length - 1)];
       g.members.forEach((c, k) => {
-        c.path = [{ x: spot.x + (k % 2 ? 14 : -14), y: spot.y + (k > 1 ? 16 : -6) }];
+        c.path = [{ x: spot.x + (k % 2 ? 17 : -17), y: spot.y + (k > 1 ? 18 : -8) }];
       });
     });
   }
-  function seatGroup(g, t) {
-    t.group = g; t.bill = 0; t.wantsCheck = false; g.table = t;
+  function seatGroup(g, tb) {
+    // 先に置いてあった料理はそのまま。料金はこの客の伝票へ
+    tb.group = g; g.table = tb; tb.wantsCheck = false; tb.checkBy = null;
+    tb.bill = tb.preBill; tb.preBill = 0;
     g.members.forEach((c, i) => {
-      const seat = t.seats[i];
-      seat.cust = c; c.seat = seat; c.table = t; c.state = 'walkIn';
-      const side = t.x + 100;
-      c.path = [{ x: c.x, y: AISLE_Y }, { x: side, y: AISLE_Y }, { x: side, y: seat.y }, { x: seat.x, y: seat.y }];
+      const seat = tb.seats[i];
+      seat.cust = c; c.seat = seat; c.table = tb; c.state = 'walkIn';
+      c.path = L.enter(c, seat, tb);
     });
+  }
+  function clearDishes(tb) {
+    tb.beerStock = 0; tb.emptyMugs = 0; tb.plates = [];
+    tb.incoming = { beer: 0, potato: 0, sausage: 0 };
+  }
+  function freeTable(tb) {
+    if (tb.group) tb.group.done = true;
+    tb.group = null; tb.wantsCheck = false; tb.bill = 0; tb.checkBy = null;
+    tb.seats.forEach((s) => { s.cust = null; });
   }
   function leave(c) {
     if (c.seat) c.seat.cust = null;
-    const t = c.table;
-    c.state = 'leaving'; c.want = null; c.reservedBy = null;
-    const from = { x: c.x, y: c.y };
-    if (t) {
-      const side = t.x + 100;
-      c.path = [{ x: side, y: from.y }, { x: side, y: AISLE_Y }, { x: DOOR.x, y: AISLE_Y }, { x: DOOR.x, y: DOOR.y - 40 }];
-    } else {
-      c.path = [{ x: DOOR.x, y: DOOR.y - 40 }];
-    }
+    c.state = 'leaving';
+    c.path = c.table ? L.exit(c, c.table) : [{ x: DOOR.x, y: DOOR.y - 50 }];
   }
-  // 次に何を頼むか（ジョッキが空いたタイミングで呼ばれる）
-  function nextOrder(c) {
-    if (c.beersLeft <= 0 || c.pace < PACE_DONE) { finish(c); return; }
-    // ビールが進まなくなってきたら食べ物を欲しがる
-    if (c.pace < PACE_FOOD && c.foodLeft > 0 && !c.food) {
-      const other = S.trend === 'sausage' ? 'potato' : 'sausage';
-      c.want = Math.random() < TREND_BIAS ? S.trend : other;
-    } else {
-      c.want = 'beer';
-    }
-    c.patMax = (c.want === 'beer' ? ITEM_PATIENCE : FOOD_PATIENCE) * patienceMul() * rand(0.9, 1.15);
-    if (c.firstBeer) c.patMax *= 1.3;
-    c.patience = c.patMax;
-    c.state = 'waiting';
+  function waitForBeer(c, first) {
+    c.hasBeer = false;
+    c.thirstMax = THIRST_PATIENCE * (first ? 1.4 : 1) * rand(0.9, 1.1);
+    c.thirst = c.thirstMax;
+  }
+  function giveBeer(c) {
+    const price = ITEMS.beer.price;
+    c.hasBeer = true; c.level = 1;
+    c.spent += price; c.table.bill += price;
+    S.stats.served++;
   }
   function finish(c) {
-    c.want = null; c.state = 'done';
-    floatText(c.x, c.y - 34, 'もう十分！', '#cfe8ff', 13);
-  }
-  function startDrinking(c) {
-    c.state = 'drinking';
-    c.drinkMax = rand(3.5, 5) / c.pace;
-    c.drinkTimer = c.drinkMax;
-  }
-  // 食べ物を待ちきれなかった：怒りはしないがビールの勢いは戻らない
-  function giveUpFood(c) {
-    c.foodLeft -= 1; c.reservedBy = null;
-    floatText(c.x, c.y - 34, '…まあいいか', '#e0d0b0', 13);
-    c.want = null;
-    if (c.beersLeft > 0) { c.want = 'beer'; c.patMax = ITEM_PATIENCE * patienceMul(); c.patience = c.patMax; }
-    else finish(c);
+    c.state = 'done'; c.hasBeer = false;
+    floatText(c.x, c.y, t('enough'), '#cfe8ff', 13, 3.6);
   }
   function angryLeave(c) {
-    const t = c.table;
-    if (t) t.bill -= c.spent;
-    S.stats.angry++;
-    floatText(c.x, c.y - 30, '😠 もう帰る！', '#ff6b5b', 16);
+    const tb = c.table;
+    if (tb) tb.bill -= c.spent;
+    S.stats.angry++; c.angry = true;
+    floatText(c.x, c.y, t('angry'), '#ff6b5b', 16, 3.6);
     Sound.angry();
     leave(c);
-    if (t) checkTableAfterLeave(t);
+    if (tb && !tb.seats.some((s) => s.cust)) freeTable(tb);
   }
-  function checkTableAfterLeave(t) {
-    const seated = t.seats.filter((s) => s.cust);
-    if (!seated.length) freeTable(t);
-  }
-  function freeTable(t) {
-    if (t.group) t.group.done = true;
-    t.group = null; t.wantsCheck = false; t.bill = 0;
-    t.seats.forEach((s) => { s.cust = null; });
+
+  function updateSeated(c, dt) {
+    const tb = c.table;
+    if (c.hasBeer) {
+      c.level -= dt * c.pace / BEER_TIME;
+      if (c.level <= 0) {
+        // 空いたジョッキはテーブルに溜まっていく
+        c.hasBeer = false; c.drunk++; c.pace *= PACE_DECAY;
+        tb.emptyMugs++;
+        if (c.drunk >= c.maxBeers || c.pace < PACE_DONE) { finish(c); return; }
+        // テーブルに置いてあるビールがあれば勝手に取る
+        if (tb.beerStock > 0) { tb.beerStock--; giveBeer(c); }
+        else waitForBeer(c, false);
+      }
+    } else {
+      c.thirst -= dt;
+      if (c.thirst <= 0) { angryLeave(c); return; }
+    }
+    // テーブルの料理を勝手に食べる（流行中の料理ほどよく食べる）
+    c.biteTimer -= dt;
+    if (c.biteTimer <= 0) {
+      const live = tb.plates.filter((p) => p.bites > 0);
+      const plate = live.find((p) => p.item === S.trend) || live[0];
+      if (!plate) { c.biteTimer = 1; return; }
+      const good = plate.item === S.trend;
+      const b = good ? BITE_GOOD : BITE_MEH;
+      plate.bites--; plate.lastBite = S.time;
+      c.pace = Math.min(PACE_MAX, c.pace + b.pace);
+      c.maxBeers += b.beers;
+      if (!plate.reacted || Math.random() < 0.25) {
+        plate.reacted = true;
+        floatText(c.x, c.y, good ? '😋' : '🤔', '#fff', 20, 3.5);
+      }
+      c.biteTimer = rand(b.every[0], b.every[1]);
+    }
   }
 
   // ===== スタッフ =====
   function dispatch(item) {
     if (!S.running || S.paused) return;
-    if (S.staff.length >= MAX_STAFF) { toast('スタッフが全員出払っています！'); return; }
-    const used = new Set(S.staff.map((s) => s.slot));
-    let slot = 0; while (used.has(slot)) slot++;
+    if (S.staff.length >= MAX_STAFF) { toast(t('allOut')); return; }
+    const busy = new Set(S.staff.map((s) => s.slot));
+    let slot = 0; while (busy.has(slot)) slot++;
     const home = STAFF_HOME[slot];
     S.staff.push({
-      slot, item, count: ITEMS[item].carry, x: home.x, y: home.y, home, path: [], face: 1, moving: false,
-      state: 'seek', target: null, reserved: [], idle: 0, timer: 0, roamIdx: randi(0, 5),
-      look: slot % 2 === 0 ? 'dirndl' : 'lederhosen',
+      slot, item, count: ITEMS[item].carry, x: home.x, y: home.y, home, path: [], moving: false,
+      state: 'seek', target: null, planned: 0, job: null, idle: 0, timer: 0, roamIdx: randi(0, 5), bob: slot,
     });
     Sound.send();
+    if (navigator.vibrate) { try { navigator.vibrate(15); } catch (_) { /* ignore */ } }
     updateHUD();
   }
-  // その品を待っている（まだ誰も担当していない）客
-  function wantsItem(c, item) {
-    return c.state === 'waiting' && c.want === item && !c.reservedBy;
+  function beerNeed(tb) {
+    const act = activeAt(tb);
+    if (!act.length) return 0;
+    const empty = act.filter((c) => !c.hasBeer).length;
+    const low = act.filter((c) => c.hasBeer && c.level < 0.35).length;
+    const stockRoom = Math.max(0, Math.min(low - tb.beerStock, freeSpace(tb)));
+    return empty + stockRoom - tb.incoming.beer;
+  }
+  // 料理を置けるか：空き皿が残っていない・場所がある・同じ料理がまだ載っていない（空席のテーブルにも置ける）
+  function canPlaceFood(tb, item) {
+    if (tb.wantsCheck) return false;
+    if (tb.plates.some((p) => p.bites <= 0)) return false; // 空いた皿を下げないと置けない
+    if (freeSpace(tb) < 2) return false;
+    return !tb.plates.some((p) => p.item === item);
+  }
+  function needOf(tb, item) {
+    if (item === 'check') {
+      if (tb.wantsCheck && !tb.checkBy) return 1000; // 会計が最優先
+      if (!tb.clearBy && !tb.checkBy && !tb.wantsCheck && clearables(tb) > 0) return clearables(tb);
+      return 0;
+    }
+    if (item === 'beer') return beerNeed(tb);
+    return canPlaceFood(tb, item) && tb.incoming[item] === 0 ? 1 : 0;
   }
   function findTarget(s) {
-    let best = null, bestD = Infinity;
-    for (const t of TABLES) {
-      if (!t.group) continue;
-      let ok = false;
-      if (s.item === 'check') ok = t.wantsCheck && !t.checkBy;
-      else ok = t.seats.some((seat) => seat.cust && wantsItem(seat.cust, s.item));
-      if (!ok) continue;
-      const d = Math.abs(t.service.x - s.x) + Math.abs(AISLE_Y - s.y) + Math.abs(t.service.y - AISLE_Y);
-      if (d < bestD) { bestD = d; best = t; }
+    let best = null, bestScore = -Infinity;
+    for (const tb of TABLES) {
+      const need = needOf(tb, s.item);
+      if (need <= 0) continue;
+      // 料理は「客がいる卓」を優先し、空席の卓にも置いていく
+      let bonus;
+      if (s.item === 'check') bonus = need >= 1000 ? 10000 : need * 150;
+      else if (s.item === 'beer') bonus = Math.min(need, s.count) * 200;
+      else bonus = activeAt(tb).length ? 400 : 100;
+      const score = bonus - L.dist(s, tb.service);
+      if (score > bestScore) { bestScore = score; best = tb; }
     }
     return best;
   }
-  function reserve(s, t) {
-    s.target = t; s.reserved = [];
-    if (s.item === 'check') { t.checkBy = s; }
-    else {
-      for (const seat of t.seats) {
-        if (s.reserved.length >= s.count) break;
-        if (seat.cust && wantsItem(seat.cust, s.item)) { seat.cust.reservedBy = s; s.reserved.push(seat.cust); }
-      }
+  function reserve(s, tb) {
+    s.target = tb;
+    if (s.item === 'check') {
+      s.job = tb.wantsCheck ? 'check' : 'clear';
+      if (s.job === 'check') tb.checkBy = s; else tb.clearBy = s;
+      s.planned = 0;
+    } else {
+      s.planned = Math.min(s.count, needOf(tb, s.item));
+      tb.incoming[s.item] += s.planned;
     }
-    s.path = routeTo(s, t.service);
+    s.path = L.route(s, tb.service);
     s.state = 'go';
   }
-  function releaseReservations(s) {
-    s.reserved.forEach((c) => { if (c.reservedBy === s) c.reservedBy = null; });
-    s.reserved = [];
-    if (s.target && s.target.checkBy === s) s.target.checkBy = null;
-    s.target = null;
+  function release(s) {
+    const tb = s.target;
+    if (tb) {
+      if (s.item === 'check') { if (tb.checkBy === s) tb.checkBy = null; if (tb.clearBy === s) tb.clearBy = null; }
+      else tb.incoming[s.item] = Math.max(0, tb.incoming[s.item] - s.planned);
+    }
+    s.target = null; s.planned = 0;
   }
   function goHome(s) {
-    releaseReservations(s);
+    release(s); s.job = null;
     s.state = 'return';
-    s.path = routeTo(s, s.home);
+    s.path = L.route(s, s.home);
+  }
+  function clearTable(tb) {
+    const stale = tb.plates.filter(isStale);
+    const n = tb.emptyMugs + stale.length;
+    if (!n) return 0;
+    tb.plates = tb.plates.filter((p) => !isStale(p));
+    tb.emptyMugs = 0;
+    floatText(tb.x, tb.y, `🧹 ×${n}`, '#e8f4ff', 15, 2.8);
+    Sound.clink();
+    return n;
+  }
+  function deliver(s, tb) {
+    let n = 0;
+    if (s.item === 'check') {
+      if (s.job === 'check' && tb.wantsCheck) { collectCheck(tb); return 2; }
+      return clearTable(tb);
+    }
+    if (s.item === 'beer') {
+      // まずジョッキが空の客に手渡し、残りはテーブルに置いておく
+      for (const c of activeAt(tb)) {
+        if (s.count <= 0) break;
+        if (!c.hasBeer) { giveBeer(c); s.count--; n++; }
+      }
+      const low = activeAt(tb).filter((c) => c.hasBeer && c.level < 0.35).length;
+      while (s.count > 0 && tb.beerStock < low && freeSpace(tb) > 0) { tb.beerStock++; s.count--; n++; }
+      if (n) floatText(tb.x, tb.y, '🍺 Prost!', '#fff6c2', 15, 3.2);
+    } else if (canPlaceFood(tb, s.item)) {
+      tb.plates.push({ id: plateSeq++, item: s.item, bites: PLATE_BITES, max: PLATE_BITES, lastBite: S.time, reacted: false });
+      addBill(tb, ITEMS[s.item].price);
+      s.count--; n = 1; S.stats.served++;
+    }
+    if (n) Sound.serve();
+    return n;
   }
   function updateStaff(s, dt) {
     switch (s.state) {
       case 'seek': {
         if (s.count <= 0) { goHome(s); break; }
-        const t = findTarget(s);
-        if (t) { s.idle = 0; reserve(s, t); break; }
-        // 配る相手がいない → 店内を回って待つ
+        const tb = findTarget(s);
+        if (tb) { s.idle = 0; reserve(s, tb); break; }
+        s.job = null;
         s.idle += dt;
         if (s.idle > ROAM_IDLE) { goHome(s); break; }
         s.roamIdx = (s.roamIdx + 1) % TABLES.length;
-        s.path = routeTo(s, TABLES[s.roamIdx].service);
+        s.path = L.route(s, TABLES[s.roamIdx].service);
         s.state = 'roam';
         break;
       }
-      case 'roam': {
+      case 'roam':
         s.idle += dt;
         if (findTarget(s)) { s.path = []; s.state = 'seek'; break; }
-        if (stepPath(s, dt, staffSpeed())) s.state = 'seek';
+        if (stepPath(s, dt, STAFF_SPEED)) s.state = 'seek';
         break;
-      }
       case 'go': {
-        if (!s.target) { releaseReservations(s); s.state = 'seek'; break; }
-        // 担当客がいなくなったら探し直す
-        if (s.item !== 'check') s.reserved = s.reserved.filter((c) => c.state === 'waiting' && c.reservedBy === s);
-        else if (!s.target.wantsCheck) { releaseReservations(s); s.state = 'seek'; break; }
-        if (s.item !== 'check' && !s.reserved.length) { releaseReservations(s); s.state = 'seek'; break; }
-        if (stepPath(s, dt, staffSpeed())) { s.state = 'serve'; s.timer = SERVE_TIME; }
-        break;
-      }
-      case 'serve': {
-        if (!s.target) { releaseReservations(s); s.state = 'seek'; break; }
-        s.timer -= dt;
-        if (s.timer > 0) break;
-        if (s.item === 'check') {
-          collectCheck(s.target);
-          releaseReservations(s);
-          s.state = 'seek';
-          break;
+        const tb = s.target;
+        const invalid = !tb || (s.job === 'check' && !tb.wantsCheck) || (s.item === 'beer' && !tb.group);
+        if (invalid) { release(s); s.state = 'seek'; break; }
+        // 片付けに向かう途中で会計待ちが出たら、そちらを優先
+        if (s.job === 'clear' && TABLES.some((x) => x.wantsCheck && !x.checkBy)) { release(s); s.state = 'seek'; break; }
+        if (stepPath(s, dt, STAFF_SPEED)) {
+          const n = deliver(s, tb);
+          release(s);
+          s.state = 'serve'; s.timer = SERVE_TIME * Math.max(1, Math.min(n, 4));
         }
-        const c = s.reserved.shift();
-        if (c && c.state === 'waiting' && c.want === s.item) serveCustomer(c, s);
-        else if (c) c.reservedBy = null;
-        if (s.reserved.length && s.count > 0) { s.timer = SERVE_TIME; break; }
-        releaseReservations(s);
-        s.state = 'seek';
         break;
       }
-      case 'return': {
+      case 'serve':
+        s.timer -= dt;
+        if (s.timer <= 0) s.state = 'seek';
+        break;
+      case 'return':
         if (s.count > 0 && findTarget(s)) { s.state = 'seek'; s.idle = 0; break; }
-        if (stepPath(s, dt, staffSpeed())) s.state = 'gone';
+        if (stepPath(s, dt, STAFF_SPEED)) s.state = 'gone';
         break;
-      }
     }
   }
-  function serveCustomer(c, s) {
-    const price = priceOf(c.want);
-    c.spent += price; c.table.bill += price;
-    s.count -= 1;
-    c.reservedBy = null;
-    const item = c.want;
-    c.want = null;
-    S.stats.served++;
-    if (item === 'beer') {
-      c.beersLeft -= 1; c.firstBeer = false;
-      startDrinking(c);
-      floatText(c.x, c.y - 34, '🍺 Prost!', '#fff6c2', 14);
-    } else {
-      // 食べ物を置くとビールが捗る
-      c.food = item; c.foodTimer = rand(14, 20); c.foodLeft -= 1;
-      c.pace = Math.min(PACE_MAX, c.pace + PACE_FOOD_BOOST);
-      c.beersLeft += 1;
-      floatText(c.x, c.y - 34, ITEMS[item].icon + ' ビールが進む！', '#fff6c2', 14);
-      nextOrder(c);
-    }
-    Sound.serve();
-  }
-  function collectCheck(t) {
-    if (!t.group || !t.wantsCheck) return;
-    const tipRate = Math.max(0, t.checkPat / t.checkMax);
-    const tip = Math.round(t.bill * 0.25 * tipRate);
-    const total = t.bill + tip;
-    const guests = t.seats.filter((seat) => seat.cust).length;
+  function collectCheck(tb) {
+    if (!tb.group || !tb.wantsCheck) return;
+    const tipRate = Math.max(0, tb.checkPat / tb.checkMax);
+    const tip = Math.round(tb.bill * 0.25 * tipRate);
+    const total = tb.bill + tip;
+    const guests = tb.seats.filter((seat) => seat.cust).length;
     S.sales += total; S.guests += guests; S.stats.paid++;
-    floatText(t.x, t.y - 10, `+${total}€` + (tip ? ` (チップ${tip})` : ''), '#ffe066', 20);
+    floatText(tb.x, tb.y, `+${total}€` + (tip ? t('tip', { n: tip }) : ''), '#ffe066', 22, 3.4);
     Sound.coin();
-    t.seats.forEach((seat) => { if (seat.cust) leave(seat.cust); });
-    freeTable(t);
+    tb.seats.forEach((seat) => { if (seat.cust) leave(seat.cust); });
+    freeTable(tb);
+    clearDishes(tb); // 会計のついでにテーブルを片付ける
   }
 
   // ===== 営業（3分間） =====
   function startGame() {
+    applyLayout(true);
     S = newState();
-    TABLES.forEach((t) => { freeTable(t); t.checkBy = null; });
+    TABLES.forEach((tb) => { freeTable(tb); clearDishes(tb); tb.preBill = 0; tb.clearBy = null; });
     S.running = true;
     S.spawnTimer = 0.3;
     newTrend(true);
     hideOverlay();
+    $('btn-pause').textContent = '⏸';
     Sound.open();
-    toast('開店！ 閉店まで3分');
+    BGM.setTempo(138);
+    setTimeout(() => { if (S.running) BGM.start(); }, 600);
+    toast(t('opened'));
     updateHUD();
   }
-  // 時間が経つほど来店ペースが上がる
   function spawnInterval() {
-    const p = 1 - S.timeLeft / GAME_TIME;
-    if (S.groupsCome < 3) return 1.5;
-    return (11 - 4 * p) * rand(0.75, 1.25);
+    if (S.groupsCome < 4) return SPAWN_FIRST;
+    return rand(SPAWN_MIN, SPAWN_MAX);
   }
-  // ソーセージが出る時間帯／ポテトが出る時間帯
+  // ソーセージがよく出る時間帯／ポテトがよく出る時間帯
   function newTrend(first) {
     S.trend = first ? pick(['sausage', 'potato']) : (S.trend === 'sausage' ? 'potato' : 'sausage');
     S.trendTimer = rand(TREND_MIN, TREND_MAX);
@@ -407,19 +639,20 @@
     S.time += dt;
     S.timeLeft -= dt;
     if (S.timeLeft <= 0) { S.timeLeft = 0; closeShop(); return; }
+    if (S.timeLeft < 30) BGM.setTempo(160);
     S.trendTimer -= dt;
     if (S.trendTimer <= 0) newTrend(false);
-    // 来店（入口の行列が長すぎるときは様子見）
+    // 来店（次々に来る。入口の行列が満杯のときは少し待つ）
     S.spawnTimer -= dt;
     if (S.spawnTimer <= 0) {
-      if (S.queue.length < QUEUE_SPOTS.length) { makeGroup(); S.groupsCome++; }
-      S.spawnTimer = spawnInterval();
+      if (S.queue.length < QUEUE_SPOTS.length) { makeGroup(); S.groupsCome++; S.spawnTimer = spawnInterval(); }
+      else S.spawnTimer = 0.5;
     }
     // 空いたテーブルへ案内
     while (S.queue.length) {
-      const t = TABLES.find((tb) => !tb.group);
-      if (!t) break;
-      seatGroup(S.queue.shift(), t);
+      const tb = TABLES.find((x) => !x.group);
+      if (!tb) break;
+      seatGroup(S.queue.shift(), tb);
       layoutQueue();
     }
     // 入口で待ちくたびれる
@@ -429,52 +662,48 @@
       if (g.queuePat <= 0) {
         S.queue.splice(i, 1); g.done = true;
         S.stats.angry += g.members.length;
-        floatText(g.members[0].x - 40, g.members[0].y, '😠 満席かよ！', '#ff6b5b', 16);
+        g.members.forEach((c) => { c.angry = true; });
+        floatText(g.members[0].x - 40, g.members[0].y, t('full'), '#ff6b5b', 16, 4);
         Sound.angry();
-        g.members.forEach((c) => leave(c));
+        g.members.forEach(leave);
         layoutQueue();
       }
     }
     // 客
     for (const c of S.customers) {
-      if (c.food) { c.foodTimer -= dt; if (c.foodTimer <= 0) c.food = null; }
       switch (c.state) {
         case 'queue': stepPath(c, dt, CUST_SPEED); break;
         case 'walkIn':
-          if (stepPath(c, dt, CUST_SPEED)) { c.face = c.seat.y < c.table.y ? 1 : -1; nextOrder(c); }
+          if (stepPath(c, dt, CUST_SPEED)) {
+            c.state = 'seated';
+            if (c.table.beerStock > 0) { c.table.beerStock--; giveBeer(c); } else waitForBeer(c, true);
+          }
           break;
-        case 'waiting':
-          c.patience -= dt;
-          if (c.patience <= 0) { if (c.want === 'beer') angryLeave(c); else giveUpFood(c); }
-          break;
-        case 'drinking':
-          c.drinkTimer -= dt * (c.food ? 1.25 : 1);
-          if (c.drinkTimer <= 0) { c.pace *= PACE_DECAY; nextOrder(c); }
-          break;
+        case 'seated': updateSeated(c, dt); break;
         case 'leaving':
           if (stepPath(c, dt, CUST_SPEED * 1.2)) c.state = 'gone';
           break;
       }
     }
     S.customers = S.customers.filter((c) => c.state !== 'gone');
-    // テーブル：全員もう頼まなくなったら会計待ち
-    for (const t of TABLES) {
-      if (!t.group) continue;
-      const seated = t.seats.filter((s) => s.cust).map((s) => s.cust);
-      if (!t.wantsCheck && seated.length && seated.every((c) => c.state === 'done')) {
-        if (t.bill <= 0) { seated.forEach(leave); freeTable(t); continue; }
-        t.wantsCheck = true; t.checkMax = CHECK_PATIENCE; t.checkPat = t.checkMax;
-        floatText(t.x, t.y - 20, 'お会計！', '#bdf7b7', 16);
+    // テーブル：全員「もう頼まない」になったら会計待ち
+    for (const tb of TABLES) {
+      if (!tb.group) continue;
+      const seated = tb.seats.filter((s) => s.cust).map((s) => s.cust);
+      if (!tb.wantsCheck && seated.length && seated.every((c) => c.state === 'done')) {
+        if (tb.bill <= 0) { seated.forEach(leave); freeTable(tb); continue; }
+        tb.wantsCheck = true; tb.checkMax = CHECK_PATIENCE; tb.checkPat = tb.checkMax;
+        floatText(tb.x, tb.y, t('checkPlease'), '#bdf7b7', 16, 3.4);
       }
-      if (t.wantsCheck) {
-        t.checkPat -= dt;
-        if (t.checkPat <= 0) {
+      if (tb.wantsCheck) {
+        tb.checkPat -= dt;
+        if (tb.checkPat <= 0) {
           S.stats.angry += seated.length; S.stats.dine++;
-          floatText(t.x, t.y - 10, `食い逃げ！ -${t.bill}€`, '#ff6b5b', 18);
+          floatText(tb.x, tb.y, t('dineDash', { n: tb.bill }), '#ff6b5b', 18, 3.4);
           Sound.angry();
-          if (t.checkBy) releaseReservations(t.checkBy);
-          seated.forEach(leave);
-          freeTable(t);
+          if (tb.checkBy) release(tb.checkBy);
+          seated.forEach((c) => { c.angry = true; leave(c); });
+          freeTable(tb);
         }
       }
     }
@@ -482,58 +711,75 @@
     for (const s of S.staff) updateStaff(s, dt);
     S.staff = S.staff.filter((s) => s.state !== 'gone');
     // 演出
-    for (const e of S.effects) { e.life -= dt; e.y -= 26 * dt; }
+    for (const e of S.effects) e.life -= dt;
     S.effects = S.effects.filter((e) => e.life > 0);
   }
 
   function closeShop() {
     S.running = false;
-    const unpaid = TABLES.reduce((a, t) => a + (t.group ? t.bill : 0), 0);
+    BGM.stop();
+    const unpaid = TABLES.reduce((a, tb) => a + (tb.group ? tb.bill : 0), 0);
     const best = loadBest();
-    const newSales = S.sales > best.sales, newGuests = S.guests > best.guests;
+    const res = {
+      guests: S.guests, sales: S.sales, stats: { ...S.stats }, unpaid,
+      newSales: S.sales > best.sales && S.sales > 0, newGuests: S.guests > best.guests && S.guests > 0,
+    };
     saveBest({ sales: Math.max(best.sales, S.sales), guests: Math.max(best.guests, S.guests) });
     Sound.open();
-    showOverlay(`<div class="card">
-      <h2>🔔 閉店！ Feierabend!</h2>
-      <p>会計した客数 <span class="big">${S.guests}人</span>${newGuests ? ' 🏆自己ベスト！' : ''}</p>
-      <p>売上 <span class="big">${S.sales}€</span>${newSales ? ' 🏆自己ベスト！' : ''}</p>
-      <p style="font-size:13px">配膳 ${S.stats.served}品 ・ 会計 ${S.stats.paid}卓 ・ 怒って帰った ${S.stats.angry}人 ・ 食い逃げ ${S.stats.dine}卓<br>
-      閉店時に未会計だった分: ${unpaid}€</p>
-      <p style="font-size:13px">ベスト: ${Math.max(best.guests, S.guests)}人 ／ ${Math.max(best.sales, S.sales)}€</p>
-      <button class="primary" id="ov-retry">もう一度営業する</button>
-    </div>`);
-    $('ov-retry').onclick = startGame;
+    showResult(res);
     updateHUD();
   }
 
   // ===== 画面 =====
-  function showOverlay(html) { const o = $('overlay'); o.innerHTML = html; o.classList.add('show'); }
-  function hideOverlay() { $('overlay').classList.remove('show'); }
+  let overlayView = null; // 言語切替時に描き直す
+  function showOverlay(html, view) { overlayView = view || null; const o = $('overlay'); o.innerHTML = html; o.classList.add('show'); }
+  function hideOverlay() { overlayView = null; $('overlay').classList.remove('show'); }
   function loadBest() {
     try { const b = JSON.parse(localStorage.getItem('oktoberfest-best') || '{}'); return { sales: +b.sales || 0, guests: +b.guests || 0 }; }
     catch (_) { return { sales: 0, guests: 0 }; }
   }
   function saveBest(b) { try { localStorage.setItem('oktoberfest-best', JSON.stringify(b)); } catch (_) { /* ignore */ } }
 
-  function showTitle() {
+  function showResult(r) {
     const best = loadBest();
     showOverlay(`<div class="card">
-      <h2>🍺 オクトーバーフェスト 🥨</h2>
-      <p>ここはドイツのビアパブ。<b>閉店まで3分</b>、何人のお客さんを会計まで導けるか！</p>
-      <ul>
-        <li>4人席のテーブルが <b>6卓</b>。お客さんは2〜4人組でやってきます。</li>
-        <li>ボタンを押すとスタッフが出発。<b>ビールは一度に8杯</b>、ポテト・ソーセージは<b>3皿</b>持って店内を回り、欲しがっているお客さんに配ります。スタッフは<b>同時に4人まで</b>。</li>
-        <li>お客さんは<b>最初はビールをどんどん飲みます</b>。だんだんペースが落ちて🐢になると食べ物を欲しがります。<b>食べ物を置くとビールが捗ります</b>。</li>
-        <li><b>ソーセージがよく出る時間帯とポテトが出る時間帯</b>があります。注文の流れを見極めよう。</li>
-        <li>全員がもう頼まない🙆状態になったら <b>💶会計</b>。お客さんが帰って次のお客さんが来ます。早いほどチップアップ！</li>
-        <li>ビールを待たせすぎると怒って帰り、会計を待たせすぎると食い逃げされます。</li>
-      </ul>
-      <p>キー操作: 1 ビール / 2 ポテト / 3 ソーセージ / 4 会計 / P 一時停止</p>
-      <p>ベスト: <b>${best.guests}人</b> ／ <b>${best.sales}€</b></p>
-      <button class="primary" id="ov-start">開店する</button>
-    </div>`);
-    $('ov-start').onclick = startGame;
+      <div class="lang-switch"></div>
+      <h2>${t('closed')}</h2>
+      <div class="result">
+        <div><span>${t('resGuests')}</span><b>${r.guests}</b>${r.newGuests ? `<em>${t('newBest')}</em>` : ''}</div>
+        <div><span>${t('resSales')}</span><b>${r.sales}€</b>${r.newSales ? `<em>${t('newBest')}</em>` : ''}</div>
+      </div>
+      <p class="small">${t('resStats', r.stats)}<br>${t('resUnpaid', { n: r.unpaid })}</p>
+      <p class="small">${t('best', { g: best.guests, s: best.sales })}</p>
+      <button class="primary" id="ov-retry">${t('retry')}</button>
+      <a class="secondary" href="howto.html">📖 ${t('howto')}</a>
+    </div>`, () => showResult(r));
+    mountOverlaySwitch();
+    $('ov-retry').onclick = startGame;
   }
+  function showTitle() {
+    const best = loadBest();
+    showOverlay(`<div class="card title-card">
+      <div class="lang-switch"></div>
+      <div class="logo">🍺<img src="potato.svg" alt=""><img src="sausage.svg" alt=""></div>
+      <h2>${t('title')}</h2>
+      <p class="tagline">${t('tagline')}</p>
+      <button class="primary" id="ov-start">${t('start')}</button>
+      <a class="secondary" href="howto.html">📖 ${t('howto')}</a>
+      ${best.guests || best.sales ? `<p class="small">${t('best', { g: best.guests, s: best.sales })}</p>` : ''}
+      ${has3D ? '' : `<p class="small">⚠️ ${t('no3d')}</p>`}
+    </div>`, showTitle);
+    mountOverlaySwitch();
+    $('ov-start').onclick = startGame;
+    if (!has3D) $('ov-start').disabled = true;
+  }
+  function mountOverlaySwitch() {
+    document.querySelectorAll('#overlay .lang-switch').forEach((box) => {
+      box.innerHTML = I18N.LANGS.map((l) => `<button type="button" data-lang="${l}" class="${l === I18N.lang ? 'on' : ''}">${l.toUpperCase()}</button>`).join('');
+      box.querySelectorAll('button').forEach((b) => { b.onclick = () => I18N.set(b.dataset.lang); });
+    });
+  }
+  I18N.onChange(() => { if (overlayView) overlayView(); });
 
   // ===== HUD =====
   function updateHUD() {
@@ -548,240 +794,118 @@
     document.querySelectorAll('.act').forEach((b) => { b.disabled = free <= 0 || !S.running; });
   }
 
-  // ===== 描画 =====
-  function roundRect(x, y, w, h, r) {
-    ctx.beginPath();
-    ctx.moveTo(x + r, y); ctx.arcTo(x + w, y, x + w, y + h, r); ctx.arcTo(x + w, y + h, x, y + h, r);
-    ctx.arcTo(x, y + h, x, y, r); ctx.arcTo(x, y, x + w, y, r); ctx.closePath();
-  }
-  function circle(x, y, r, fill) { ctx.beginPath(); ctx.arc(x, y, r, 0, Math.PI * 2); ctx.fillStyle = fill; ctx.fill(); }
-  function emoji(ch, x, y, size) {
-    ctx.font = `${size}px "Noto Color Emoji","Apple Color Emoji","Segoe UI Emoji",sans-serif`;
-    ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
-    ctx.fillText(ch, x, y);
+  // ===== 描画（3D＋2Dオーバーレイ） =====
+  const idleStaff = [];
+  function sync3D() {
+    Scene3D.beginFrame();
+    for (const tb of TABLES) Scene3D.syncTable(tb, isSipping);
+    for (const c of S.customers) {
+      const seated = c.state === 'seated' || c.state === 'done';
+      const thirsty = c.state === 'seated' && !c.hasBeer;
+      const angry = c.angry || (thirsty && c.thirst / c.thirstMax < 0.3);
+      Scene3D.syncPerson(c, c.look, {
+        seated, faceZ: seated ? (c.seat.y < c.table.y ? 1 : -1) : undefined,
+        sip: isSipping(c), level: c.level,
+        mood: angry ? 'angry' : thirsty ? 'meh' : (c.state === 'done' || c.hasBeer) ? 'happy' : null,
+        flush: c.drunk * 0.12 + (c.hasBeer ? 0.05 : 0),
+      }, S.time);
+    }
+    for (let i = 0; i < MAX_STAFF; i++) {
+      const s = S.staff.find((x) => x.slot === i);
+      if (s) {
+        let tray = null;
+        if (s.item === 'check') tray = s.job === 'check' ? { item: 'check', count: 1 } : null;
+        else if (s.count > 0) tray = { item: s.item, count: s.count };
+        Scene3D.syncPerson(s, STAFF_LOOKS[i], { tray, mood: 'happy' }, S.time);
+      } else {
+        const h = STAFF_HOME[i];
+        const idle = idleStaff[i] || (idleStaff[i] = { x: h.x, y: h.y, moving: false, bob: i });
+        idle.x = h.x; idle.y = h.y;
+        Scene3D.syncPerson(idle, STAFF_LOOKS[i], { faceZ: 1, mood: null }, S.time);
+      }
+    }
+    Scene3D.endFrame();
+    Scene3D.render();
   }
 
-  let bgCanvas = null;
-  function buildBackground() {
-    const c = document.createElement('canvas'); c.width = W; c.height = H;
-    const g = c.getContext('2d');
-    // 床板
-    for (let y = 0; y < H; y += 32) {
-      const off = (y / 32) % 2 ? 0 : 60;
-      for (let x = -off; x < W; x += 120) {
-        const v = ((x * 7 + y * 13) % 5);
-        g.fillStyle = ['#8a5a32', '#93613a', '#845530', '#8f5d35', '#7f512d'][v < 0 ? -v : v];
-        g.fillRect(x, y, 120, 32);
-        g.strokeStyle = 'rgba(40,20,5,.35)'; g.strokeRect(x + 0.5, y + 0.5, 120, 32);
-      }
-    }
-    // 壁（上）
-    g.fillStyle = '#4a2c17'; g.fillRect(0, 0, W, 46);
-    // バイエルンの菱形模様
-    const s = 12;
-    for (let x = 0; x < W; x += s * 2) {
-      for (let i = 0; i < 2; i++) {
-        g.beginPath();
-        const cx = x + i * s, cy = 40;
-        g.moveTo(cx, cy - 6); g.lineTo(cx + s, cy); g.lineTo(cx, cy + 6); g.lineTo(cx - s, cy); g.closePath();
-        g.fillStyle = i ? '#ffffff' : '#2a7fd4'; g.fill();
-      }
-    }
-    // 入口
-    g.fillStyle = '#1e120a'; g.fillRect(865, 0, 80, 46);
-    g.fillStyle = '#c9a36b'; g.fillRect(860, 0, 6, 50); g.fillRect(944, 0, 6, 50);
-    g.fillStyle = '#fbefd9'; g.font = 'bold 13px sans-serif'; g.textAlign = 'center'; g.fillText('EINGANG', 905, 20);
-    // 看板
-    g.fillStyle = '#2d1a0d'; roundRectOn(g, 330, 4, 300, 30, 6); g.fill();
-    g.strokeStyle = '#f4b63f'; g.lineWidth = 2; g.stroke();
-    g.fillStyle = '#f4b63f'; g.font = 'bold 20px Georgia, serif'; g.fillText('★ BIERSTUBE ZUM FASS ★', 480, 26);
-    // バーカウンター
-    g.fillStyle = '#3a2210'; g.fillRect(0, 46, 128, H - 46);
-    // 樽
-    for (let i = 0; i < 4; i++) {
-      const y = 110 + i * 130;
-      g.fillStyle = '#a0662f'; roundRectOn(g, 8, y, 54, 70, 12); g.fill();
-      g.fillStyle = '#5b3a1b'; g.fillRect(8, y + 14, 54, 6); g.fillRect(8, y + 50, 54, 6);
-      g.fillStyle = '#2a1a0c'; g.beginPath(); g.arc(35, y + 35, 6, 0, Math.PI * 2); g.fill();
-    }
-    // カウンター天板
-    g.fillStyle = '#6b3f1d'; g.fillRect(84, 46, 44, H - 46);
-    g.fillStyle = '#8c5427'; g.fillRect(84, 46, 8, H - 46);
-    // ビールサーバー
-    for (let i = 0; i < 3; i++) {
-      const y = 140 + i * 160;
-      g.fillStyle = '#c9c9c9'; g.fillRect(96, y, 22, 8);
-      g.fillStyle = '#9a9a9a'; g.fillRect(103, y + 8, 8, 14);
-      g.fillStyle = '#222'; g.fillRect(104, y - 18, 6, 18);
-    }
-    g.fillStyle = '#f4b63f'; g.font = 'bold 14px sans-serif';
-    g.save(); g.translate(106, 600); g.rotate(-Math.PI / 2); g.fillText('BAR', 0, 0); g.restore();
-    // 通路の目印（うっすら）
-    g.fillStyle = 'rgba(255,230,180,.06)'; g.fillRect(140, AISLE_Y - 22, W - 140, 44);
-    // ランプの光
-    for (const t of TABLES) {
-      const grd = g.createRadialGradient(t.x, t.y, 10, t.x, t.y, 140);
-      grd.addColorStop(0, 'rgba(255,210,130,.18)'); grd.addColorStop(1, 'rgba(255,210,130,0)');
-      g.fillStyle = grd; g.fillRect(t.x - 140, t.y - 140, 280, 280);
-    }
-    return c;
-  }
-  function roundRectOn(g, x, y, w, h, r) {
+  function roundRect(g, x, y, w, h, r) {
     g.beginPath();
     g.moveTo(x + r, y); g.arcTo(x + w, y, x + w, y + h, r); g.arcTo(x + w, y + h, x, y + h, r);
     g.arcTo(x, y + h, x, y, r); g.arcTo(x, y, x + w, y, r); g.closePath();
   }
-
-  function drawTable(t) {
-    // 椅子
-    for (const s of t.seats) {
-      ctx.fillStyle = '#5a3417'; roundRect(s.x - 14, s.y - 12, 28, 24, 6); ctx.fill();
-      ctx.fillStyle = '#74441f'; roundRect(s.x - 11, s.y - 9, 22, 18, 5); ctx.fill();
-    }
-    // 影
-    ctx.fillStyle = 'rgba(0,0,0,.25)'; roundRect(t.x - t.w / 2 + 4, t.y - t.h / 2 + 6, t.w, t.h, 8); ctx.fill();
-    // 天板
-    ctx.fillStyle = '#b07a43'; roundRect(t.x - t.w / 2, t.y - t.h / 2, t.w, t.h, 8); ctx.fill();
-    ctx.strokeStyle = '#6e4521'; ctx.lineWidth = 3; ctx.stroke();
-    // 青白チェックのテーブルランナー
-    const cw = 10, rx = t.x - 45, ry = t.y - 12;
-    for (let i = 0; i < 9; i++) for (let j = 0; j < 3; j++) {
-      ctx.fillStyle = (i + j) % 2 ? '#ffffff' : '#5a9be0';
-      ctx.fillRect(rx + i * cw, ry + j * 8, cw, 8);
-    }
-    // 卓番号
-    ctx.fillStyle = 'rgba(60,30,10,.7)'; ctx.font = 'bold 12px sans-serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
-    ctx.fillText(`${t.id}番`, t.x + 50, t.y + 22);
-    // 食べている料理を卓上に
-    for (const s of t.seats) {
-      const c = s.cust;
-      if (!c || c.state === 'walkIn') continue;
-      const ty = s.y < t.y ? t.y - 18 : t.y + 18;
-      if (c.food) emoji(ITEMS[c.food].icon, s.x + (s.x < t.x ? 16 : -16), ty, 15);
-      if (c.state === 'drinking') {
-        // ジョッキ（残量つき）
-        const lvl = Math.max(0, c.drinkTimer / c.drinkMax);
-        ctx.fillStyle = 'rgba(255,255,255,.85)'; ctx.fillRect(s.x - 6, ty - 9, 12, 18);
-        ctx.fillStyle = '#f2b632'; ctx.fillRect(s.x - 5, ty + 8 - 16 * lvl, 10, 16 * lvl);
-        ctx.fillStyle = '#fffbe8'; ctx.fillRect(s.x - 5, ty + 6 - 16 * lvl, 10, 3);
-        ctx.strokeStyle = 'rgba(255,255,255,.9)'; ctx.lineWidth = 2;
-        ctx.beginPath(); ctx.arc(s.x + 7, ty, 4, -Math.PI / 2, Math.PI / 2); ctx.stroke();
-      }
-    }
-    // 会計待ち
-    if (t.wantsCheck) {
-      const pulse = 1 + Math.sin(S.time * 6) * 0.08;
-      ctx.save(); ctx.translate(t.x, t.y - 2); ctx.scale(pulse, pulse);
-      ctx.fillStyle = 'rgba(255,255,255,.95)'; roundRect(-34, -18, 68, 32, 10); ctx.fill();
-      ctx.strokeStyle = t.checkBy ? '#2a7fd4' : '#3a9a3a'; ctx.lineWidth = 3; ctx.stroke();
-      emoji('💶', -14, -2, 20);
-      ctx.fillStyle = '#333'; ctx.font = 'bold 13px sans-serif'; ctx.fillText(`${t.bill}€`, 14, -2);
-      ctx.restore();
-      bar(t.x - 30, t.y + 18, 60, 6, t.checkPat / t.checkMax);
-    }
-  }
   function bar(x, y, w, h, ratio) {
     ratio = Math.max(0, Math.min(1, ratio));
-    ctx.fillStyle = 'rgba(0,0,0,.55)'; ctx.fillRect(x - 1, y - 1, w + 2, h + 2);
-    ctx.fillStyle = ratio > 0.5 ? '#5fd35f' : ratio > 0.25 ? '#f4c13f' : '#e94a3a';
-    ctx.fillRect(x, y, w * ratio, h);
+    octx.fillStyle = 'rgba(0,0,0,.6)'; roundRect(octx, x - 1.5, y - 1.5, w + 3, h + 3, 3); octx.fill();
+    octx.fillStyle = ratio > 0.5 ? '#5fd35f' : ratio > 0.25 ? '#f4c13f' : '#e94a3a';
+    roundRect(octx, x, y, Math.max(1, w * ratio), h, 2); octx.fill();
   }
-  function drawPerson(p, opts) {
-    const walking = p.moving;
-    const bob = walking ? Math.abs(Math.sin(S.time * 12 + (p.bob || 0))) * 3 : 0;
-    const x = p.x, y = p.y - bob;
-    ctx.fillStyle = 'rgba(0,0,0,.25)';
-    ctx.beginPath(); ctx.ellipse(p.x, p.y + 12, 12, 5, 0, 0, Math.PI * 2); ctx.fill();
-    // 体
-    if (opts.look === 'dirndl') {
-      ctx.fillStyle = '#c0392b'; ctx.beginPath(); ctx.moveTo(x - 12, y + 12); ctx.lineTo(x + 12, y + 12); ctx.lineTo(x + 8, y - 4); ctx.lineTo(x - 8, y - 4); ctx.fill();
-      ctx.fillStyle = '#fff'; ctx.fillRect(x - 5, y - 2, 10, 13);
-      circle(x, y - 6, 8, '#2e5e2e');
-    } else if (opts.look === 'lederhosen') {
-      ctx.fillStyle = '#6b4423'; ctx.fillRect(x - 9, y + 2, 18, 10);
-      circle(x, y - 3, 9, '#ffffff');
-      ctx.strokeStyle = '#6b4423'; ctx.lineWidth = 2;
-      ctx.beginPath(); ctx.moveTo(x - 5, y - 10); ctx.lineTo(x - 4, y + 3); ctx.moveTo(x + 5, y - 10); ctx.lineTo(x + 4, y + 3); ctx.stroke();
-    } else {
-      circle(x, y, 11, opts.shirt);
-    }
-    // 頭
-    circle(x, y - 16, 8, opts.skin || '#f6d1ad');
-    ctx.fillStyle = opts.hair || '#3b2314';
-    ctx.beginPath(); ctx.arc(x, y - 18, 8, Math.PI, 0); ctx.fill();
-    if (opts.hat) {
-      ctx.fillStyle = '#2f5d34'; ctx.fillRect(x - 10, y - 24, 20, 3); ctx.fillRect(x - 6, y - 31, 12, 8);
-      ctx.strokeStyle = '#e8e2c8'; ctx.lineWidth = 2; ctx.beginPath(); ctx.moveTo(x + 5, y - 28); ctx.lineTo(x + 10, y - 36); ctx.stroke();
-    }
-    // 目
-    ctx.fillStyle = '#222';
-    const f = p.face || 1;
-    ctx.fillRect(x + f * 2 - 1, y - 16, 2, 2); ctx.fillRect(x + f * 5 - 1, y - 16, 2, 2);
+  function emoji(ch, x, y, size) {
+    octx.font = `${size}px "Noto Color Emoji","Apple Color Emoji","Segoe UI Emoji",sans-serif`;
+    octx.textAlign = 'center'; octx.textBaseline = 'middle';
+    octx.fillText(ch, x, y);
   }
-  function drawCustomer(c) {
-    const angry = c.state === 'waiting' && c.patience / c.patMax < 0.25;
-    const shake = angry ? Math.sin(S.time * 40) * 1.5 : 0;
-    drawPerson({ x: c.x + shake, y: c.y, moving: c.moving, bob: c.bob, face: c.face },
-      { shirt: c.shirt, skin: angry ? '#f29a8a' : c.skin, hair: c.hair, hat: c.hat });
-    if (c.state === 'waiting' && c.want) {
-      // 吹き出し
-      const bx = c.x, by = c.y - 50;
-      ctx.fillStyle = 'rgba(255,255,255,.95)';
-      roundRect(bx - 17, by - 16, 34, 30, 8); ctx.fill();
-      ctx.beginPath(); ctx.moveTo(bx - 4, by + 13); ctx.lineTo(bx + 4, by + 13); ctx.lineTo(bx, by + 20); ctx.fill();
-      if (c.reservedBy) { ctx.strokeStyle = '#2a7fd4'; ctx.lineWidth = 2.5; roundRect(bx - 17, by - 16, 34, 30, 8); ctx.stroke(); }
-      emoji(ITEMS[c.want].icon, bx, by - 1, 20);
-      bar(bx - 15, by + 16 + 6, 30, 4, c.patience / c.patMax);
-    } else if (c.state === 'drinking') {
-      // 飲むペース表示（遅いと🐢）
-      emoji(c.pace >= PACE_FOOD ? '😋' : '🐢', c.x + 14, c.y - 30, 12);
-    } else if (c.state === 'done') {
-      emoji('🙆', c.x + 14, c.y - 30, 13);
-    } else if (c.state === 'queue' && c.group.queuePat < c.group.queueMax && c === c.group.members[0]) {
-      bar(c.x - 15, c.y - 42, 30, 4, c.group.queuePat / c.group.queueMax);
+  function renderOverlay() {
+    const w = cv.clientWidth, h = cv.clientHeight;
+    octx.clearRect(0, 0, w, h);
+    if (!has3D) return;
+    const k = Math.max(0.75, Math.min(1.3, w / 900)); // 表示サイズに合わせた文字の大きさ
+    const P = (x, y, hh) => Scene3D.project(x, y, hh);
+    // 客の状態
+    for (const c of S.customers) {
+      const seated = c.state === 'seated' || c.state === 'done';
+      const p = P(c.x, c.y, seated ? 3.35 : 4.1);
+      if (c.state === 'seated' && !c.hasBeer) {
+        bar(p.x - 18 * k, p.y - 4 * k, 36 * k, 6 * k, c.thirst / c.thirstMax);
+        emoji(c.thirst / c.thirstMax < 0.3 ? '💢' : '🍺', p.x + 27 * k, p.y - 1, 14 * k);
+      } else if (c.state === 'seated' && c.pace < PACE_SLOW) {
+        emoji('🐢', p.x, p.y - 2 * k, 16 * k);
+      } else if (c.state === 'done') {
+        emoji('🙆', p.x, p.y - 2 * k, 16 * k);
+      } else if (c.state === 'queue' && c === c.group.members[0] && c.group.queuePat < c.group.queueMax) {
+        bar(p.x - 18 * k, p.y, 36 * k, 5 * k, c.group.queuePat / c.group.queueMax);
+      }
     }
-  }
-  function drawStaff(s) {
-    drawPerson(s, { look: s.look, skin: '#f6d1ad', hair: s.look === 'dirndl' ? '#d9a441' : '#5a3417' });
-    // トレイ
-    const tx = s.x + (s.face || 1) * 14, ty = s.y - 26;
-    if (s.count <= 0) return;
-    ctx.fillStyle = '#c9c9c9'; ctx.beginPath(); ctx.ellipse(tx, ty + 8, 14, 4, 0, 0, Math.PI * 2); ctx.fill();
-    emoji(ITEMS[s.item].icon, tx, ty - 2, 18);
-    if (s.item !== 'check') {
-      ctx.fillStyle = 'rgba(0,0,0,.7)'; roundRect(tx + 6, ty - 18, 20, 14, 6); ctx.fill();
-      ctx.fillStyle = '#fff'; ctx.font = 'bold 11px sans-serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
-      ctx.fillText(`×${s.count}`, tx + 16, ty - 11);
+    // テーブル：会計待ち・片付けが必要
+    for (const tb of TABLES) {
+      if (tb.wantsCheck) {
+        const p = P(tb.x, tb.y, 2.9);
+        const pulse = 1 + Math.sin(S.time * 6) * 0.06;
+        octx.save(); octx.translate(p.x, p.y); octx.scale(pulse * k, pulse * k);
+        octx.fillStyle = 'rgba(255,255,255,.95)'; roundRect(octx, -42, -18, 84, 34, 12); octx.fill();
+        octx.strokeStyle = tb.checkBy ? '#2a7fd4' : '#3a9a3a'; octx.lineWidth = 3; octx.stroke();
+        emoji('💶', -20, -1, 20);
+        octx.fillStyle = '#333'; octx.font = 'bold 15px sans-serif'; octx.textAlign = 'center'; octx.textBaseline = 'middle';
+        octx.fillText(`${tb.bill}€`, 14, 0);
+        octx.restore();
+        bar(p.x - 34 * k, p.y + 22 * k, 68 * k, 6 * k, tb.checkPat / tb.checkMax);
+      } else if (clearables(tb) && (freeSpace(tb) < 3 || tb.plates.some((pl) => pl.bites <= 0))) {
+        const p = P(tb.x + 70, tb.y, 2.4);
+        emoji('🧹', p.x, p.y, 16 * k);
+      }
     }
-  }
-  function render() {
-    if (!bgCanvas) bgCanvas = buildBackground();
-    ctx.drawImage(bgCanvas, 0, 0);
-    // 待機中スタッフの立ち位置
-    for (let i = 0; i < MAX_STAFF; i++) {
-      const h = STAFF_HOME[i];
-      const out = S.staff.some((s) => s.slot === i);
-      if (!out) drawPerson({ x: h.x, y: h.y, face: 1 }, { look: i % 2 === 0 ? 'dirndl' : 'lederhosen', hair: i % 2 === 0 ? '#d9a441' : '#5a3417' });
-      else { ctx.strokeStyle = 'rgba(255,255,255,.25)'; ctx.setLineDash([4, 4]); ctx.beginPath(); ctx.arc(h.x, h.y + 4, 13, 0, Math.PI * 2); ctx.stroke(); ctx.setLineDash([]); }
+    // スタッフの持ち数
+    for (const s of S.staff) {
+      if (s.item === 'check' || s.count <= 0) continue;
+      const p = P(s.x, s.y, 4.4);
+      octx.fillStyle = 'rgba(0,0,0,.75)'; roundRect(octx, p.x - 16 * k, p.y - 10 * k, 32 * k, 20 * k, 9 * k); octx.fill();
+      octx.fillStyle = '#fff'; octx.font = `bold ${13 * k}px sans-serif`; octx.textAlign = 'center'; octx.textBaseline = 'middle';
+      octx.fillText(`×${s.count}`, p.x, p.y + 1);
     }
-    for (const t of TABLES) drawTable(t);
-    // 人物はy順に
-    const people = [
-      ...S.customers.map((c) => ({ y: c.y, draw: () => drawCustomer(c) })),
-      ...S.staff.map((s) => ({ y: s.y, draw: () => drawStaff(s) })),
-    ].sort((a, b) => a.y - b.y);
-    people.forEach((p) => p.draw());
-    // 演出
+    // 浮かぶ文字
     for (const e of S.effects) {
-      ctx.globalAlpha = Math.min(1, e.life / e.max * 1.5);
-      ctx.font = `bold ${e.size}px sans-serif`; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
-      ctx.lineWidth = 4; ctx.strokeStyle = 'rgba(0,0,0,.7)'; ctx.strokeText(e.text, e.x, e.y);
-      ctx.fillStyle = e.color; ctx.fillText(e.text, e.x, e.y);
-      ctx.globalAlpha = 1;
+      const p = P(e.x, e.y, e.h);
+      const age = 1 - e.life / e.max;
+      octx.globalAlpha = Math.min(1, e.life / e.max * 1.8);
+      octx.font = `bold ${e.size * k}px sans-serif, "Noto Color Emoji"`; octx.textAlign = 'center'; octx.textBaseline = 'middle';
+      const y = p.y - age * 40 * k;
+      octx.lineWidth = 4; octx.strokeStyle = 'rgba(0,0,0,.7)'; octx.strokeText(e.text, p.x, y);
+      octx.fillStyle = e.color; octx.fillText(e.text, p.x, y);
+      octx.globalAlpha = 1;
     }
     if (S.paused && S.running) {
-      ctx.fillStyle = 'rgba(0,0,0,.45)'; ctx.fillRect(0, 0, W, H);
-      ctx.fillStyle = '#fff'; ctx.font = 'bold 40px sans-serif'; ctx.textAlign = 'center'; ctx.fillText('一時停止中', W / 2, H / 2);
+      octx.fillStyle = 'rgba(0,0,0,.45)'; octx.fillRect(0, 0, w, h);
+      octx.fillStyle = '#fff'; octx.font = 'bold 36px sans-serif'; octx.textAlign = 'center'; octx.textBaseline = 'middle';
+      octx.fillText(t('paused'), w / 2, h / 2);
     }
   }
 
@@ -789,12 +913,11 @@
   let last = performance.now(), hudTimer = 0;
   function frame(now) {
     const dt = Math.min(0.05, (now - last) / 1000); last = now;
-    if (S.running && !S.paused) {
-      update(dt);
-    }
+    if (S.running && !S.paused) update(dt);
     hudTimer -= dt;
     if (hudTimer <= 0) { updateHUD(); hudTimer = 0.1; }
-    render();
+    if (has3D) sync3D();
+    renderOverlay();
     requestAnimationFrame(frame);
   }
 
@@ -805,14 +928,32 @@
     if (KEYMAP[e.key]) { dispatch(KEYMAP[e.key]); return; }
     if (e.key === 'p' || e.key === 'P') togglePause();
   });
-  function togglePause() { if (!S.running) return; S.paused = !S.paused; $('btn-pause').textContent = S.paused ? '▶' : '⏸'; }
+  function togglePause() {
+    if (!S.running) return;
+    S.paused = !S.paused;
+    $('btn-pause').textContent = S.paused ? '▶' : '⏸';
+    if (S.paused) BGM.stop(); else BGM.start();
+  }
   $('btn-pause').onclick = togglePause;
-  $('btn-sound').onclick = () => { Sound.on = !Sound.on; $('btn-sound').textContent = Sound.on ? '🔊' : '🔇'; };
+  $('btn-sound').onclick = () => {
+    Sound.on = !Sound.on;
+    $('btn-sound').textContent = Sound.on ? '🔊' : '🔇';
+    if (!Sound.on) BGM.stop(); else if (S.running && !S.paused) BGM.start();
+  };
+  // バックグラウンドに回ったら一時停止
+  document.addEventListener('visibilitychange', () => { if (document.hidden && S.running && !S.paused) togglePause(); });
+  // 画面サイズ・向きの変化
+  if (window.ResizeObserver) new ResizeObserver(() => resizeCanvases()).observe(cv);
+  window.addEventListener('resize', () => { if (!S.running) applyLayout(); else resizeCanvases(); });
 
   // テスト用フック
-  window.__game = { get state() { return S; }, dispatch, ITEMS, TABLES, step: (dt) => update(dt) };
+  window.__game = {
+    get state() { return S; }, get TABLES() { return TABLES; }, get portrait() { return PORTRAIT; },
+    dispatch, ITEMS, step: (dt) => update(dt),
+  };
 
   S = newState();
+  applyLayout(true);
   updateHUD();
   showTitle();
   requestAnimationFrame(frame);

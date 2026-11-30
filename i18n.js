@@ -1,0 +1,186 @@
+'use strict';
+/*
+ * 多言語対応（日本語 / English / Deutsch）
+ * - HTML: data-i18n="key"（テキスト）, data-i18n-html="key"（HTML）, data-i18n-title="key"（title属性）
+ * - JS:   I18N.t('key', { n: 3 })
+ */
+(() => {
+  const STR = {
+    ja: {
+      langName: '日本語',
+      title: 'オクトーバーフェスト',
+      tagline: '閉店まで3分。何人のお客さんを会計まで導けるか！',
+      start: '開店する',
+      howto: '遊び方',
+      backToGame: 'ゲームに戻る',
+      best: 'ベスト: {g}人 ／ {s}€',
+      hudTime: '閉店までの残り時間',
+      hudGuests: '会計した客数',
+      hudSales: '売上',
+      hudQueue: '入口で待っている組数',
+      hudStaff: '待機中のスタッフ',
+      unitGuests: '人',
+      queueLabel: '待ち',
+      unitGroups: '組',
+      pause: '一時停止 (P)',
+      sound: 'サウンド',
+      language: '言語',
+      beer: 'ビール', potato: 'ジャーマンポテト', sausage: 'ソーセージ', check: '会計・片付け',
+      no3d: 'このブラウザは3D表示（WebGL）に対応していません。',
+      hint: 'ボタンでスタッフが出発。ビールは空いた人へ、料理は空いているテーブルへ。人ボタンは会計と片付け（同時に4人まで）',
+      opened: '開店！ 閉店まで3分',
+      allOut: 'スタッフが全員出払っています！',
+      paused: '一時停止中',
+      tableNo: '{n}番',
+      enough: 'もう十分！',
+      giveUp: '…まあいいか',
+      angry: '😠 もう帰る！',
+      full: '😠 満席かよ！',
+      beerBoost: 'ビールが進む！',
+      checkPlease: 'お会計！',
+      tip: '（チップ{n}）',
+      dineDash: '食い逃げ！ -{n}€',
+      closed: '🔔 閉店！ Feierabend!',
+      resGuests: '会計した客数',
+      resSales: '売上',
+      newBest: '🏆 自己ベスト！',
+      resStats: '配膳 {served}品 ・ 会計 {paid}卓 ・ 怒って帰った {angry}人 ・ 食い逃げ {dine}卓',
+      resUnpaid: '閉店時に未会計だった分: {n}€',
+      retry: 'もう一度営業する',
+    },
+    en: {
+      langName: 'English',
+      title: 'Oktoberfest',
+      tagline: '3 minutes until closing. How many guests can you get to the bill?',
+      start: 'Open the pub',
+      howto: 'How to play',
+      backToGame: 'Back to the game',
+      best: 'Best: {g} guests / €{s}',
+      hudTime: 'Time until closing',
+      hudGuests: 'Guests who paid',
+      hudSales: 'Sales',
+      hudQueue: 'Groups waiting at the door',
+      hudStaff: 'Staff available',
+      unitGuests: '',
+      queueLabel: 'Queue',
+      unitGroups: '',
+      pause: 'Pause (P)',
+      sound: 'Sound',
+      language: 'Language',
+      beer: 'Beer', potato: 'German potatoes', sausage: 'Sausages', check: 'Bill & clear',
+      no3d: 'This browser does not support 3D (WebGL).',
+      hint: 'Send a server: beer goes to empty hands, food to tables with room, the person button takes bills and clears dishes (max 4 at once).',
+      opened: 'Open! 3 minutes until closing',
+      allOut: 'All servers are busy!',
+      paused: 'Paused',
+      tableNo: 'T{n}',
+      enough: "I'm done!",
+      giveUp: '…never mind',
+      angry: "😠 I'm leaving!",
+      full: '😠 No seats?!',
+      beerBoost: 'More beer!',
+      checkPlease: 'Bill, please!',
+      tip: ' (tip {n})',
+      dineDash: 'Dine & dash! -€{n}',
+      closed: '🔔 Closing time! Feierabend!',
+      resGuests: 'Guests who paid',
+      resSales: 'Sales',
+      newBest: '🏆 New best!',
+      resStats: 'Served {served} · Bills {paid} · Left angry {angry} · Dine & dash {dine}',
+      resUnpaid: 'Unpaid at closing: €{n}',
+      retry: 'Open again',
+    },
+    de: {
+      langName: 'Deutsch',
+      title: 'Oktoberfest',
+      tagline: 'Noch 3 Minuten bis Feierabend. Wie viele Gäste bringst du zum Zahlen?',
+      start: 'Lokal öffnen',
+      howto: 'Spielanleitung',
+      backToGame: 'Zurück zum Spiel',
+      best: 'Rekord: {g} Gäste / {s} €',
+      hudTime: 'Zeit bis Feierabend',
+      hudGuests: 'Gäste, die bezahlt haben',
+      hudSales: 'Umsatz',
+      hudQueue: 'Wartende Gruppen am Eingang',
+      hudStaff: 'Freie Bedienungen',
+      unitGuests: '',
+      queueLabel: 'Warten',
+      unitGroups: '',
+      pause: 'Pause (P)',
+      sound: 'Ton',
+      language: 'Sprache',
+      beer: 'Bier', potato: 'Bratkartoffeln', sausage: 'Würstl', check: 'Kassieren & Abräumen',
+      no3d: 'Dieser Browser unterstützt kein 3D (WebGL).',
+      hint: 'Schick eine Bedienung los: Bier an leere Hände, Essen auf freie Tische, der Personen-Knopf kassiert und räumt ab (max. 4 gleichzeitig).',
+      opened: 'Geöffnet! Noch 3 Minuten',
+      allOut: 'Alle Bedienungen sind unterwegs!',
+      paused: 'Pause',
+      tableNo: 'Tisch {n}',
+      enough: 'Ich bin satt!',
+      giveUp: '…egal',
+      angry: '😠 Ich geh!',
+      full: '😠 Alles voll?!',
+      beerBoost: 'Das Bier läuft!',
+      checkPlease: 'Zahlen, bitte!',
+      tip: ' (Trinkgeld {n})',
+      dineDash: 'Zechprellerei! -{n} €',
+      closed: '🔔 Feierabend!',
+      resGuests: 'Gäste, die bezahlt haben',
+      resSales: 'Umsatz',
+      newBest: '🏆 Neuer Rekord!',
+      resStats: 'Serviert {served} · Rechnungen {paid} · Verärgert gegangen {angry} · Zechpreller {dine}',
+      resUnpaid: 'Offen bei Feierabend: {n} €',
+      retry: 'Nochmal öffnen',
+    },
+  };
+  const LANGS = ['ja', 'en', 'de'];
+  const KEY = 'oktoberfest-lang';
+
+  function detect() {
+    try { const s = localStorage.getItem(KEY); if (LANGS.includes(s)) return s; } catch (_) { /* ignore */ }
+    const q = new URLSearchParams(location.search).get('lang');
+    if (LANGS.includes(q)) return q;
+    const nav = (navigator.language || 'ja').slice(0, 2).toLowerCase();
+    return LANGS.includes(nav) ? nav : 'ja';
+  }
+  let lang = detect();
+  const listeners = [];
+
+  function t(key, vars) {
+    let s = (STR[lang] && STR[lang][key]);
+    if (s === undefined) s = STR.ja[key];
+    if (s === undefined) return key;
+    if (vars) s = s.replace(/\{(\w+)\}/g, (_, k) => (vars[k] !== undefined ? vars[k] : ''));
+    return s;
+  }
+  function apply(root = document) {
+    document.documentElement.lang = lang;
+    root.querySelectorAll('[data-i18n]').forEach((el) => { el.textContent = t(el.dataset.i18n); });
+    root.querySelectorAll('[data-i18n-html]').forEach((el) => { el.innerHTML = t(el.dataset.i18nHtml); });
+    root.querySelectorAll('[data-i18n-title]').forEach((el) => { el.title = t(el.dataset.i18nTitle); el.setAttribute('aria-label', el.title); });
+    root.querySelectorAll('[data-lang-only]').forEach((el) => { el.hidden = el.dataset.langOnly !== lang; });
+    root.querySelectorAll('.lang-switch button').forEach((b) => b.classList.toggle('on', b.dataset.lang === lang));
+  }
+  function set(l) {
+    if (!LANGS.includes(l) || l === lang) return;
+    lang = l;
+    try { localStorage.setItem(KEY, l); } catch (_) { /* ignore */ }
+    apply();
+    listeners.forEach((fn) => fn(l));
+  }
+  // 言語切替ボタンを .lang-switch に生成
+  function mountSwitch() {
+    document.querySelectorAll('.lang-switch').forEach((box) => {
+      box.innerHTML = LANGS.map((l) => `<button type="button" data-lang="${l}">${l.toUpperCase()}</button>`).join('');
+      box.querySelectorAll('button').forEach((b) => { b.onclick = () => set(b.dataset.lang); });
+    });
+  }
+
+  window.I18N = {
+    t, apply, set, LANGS,
+    get lang() { return lang; },
+    onChange(fn) { listeners.push(fn); },
+  };
+  document.addEventListener('DOMContentLoaded', () => { mountSwitch(); apply(); });
+  if (document.readyState !== 'loading') { mountSwitch(); apply(); }
+})();

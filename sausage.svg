@@ -1,0 +1,43 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
+  <!-- ドイツのソーセージ盛り（木の丸皿・フラットブレッド・ケチャップ・フォーク） -->
+  <defs>
+    <linearGradient id="wood" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#e2b277"/><stop offset="1" stop-color="#b9824a"/>
+    </linearGradient>
+    <linearGradient id="wurst" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#b0612a"/>
+      <stop offset="0.35" stop-color="#8e4518"/>
+      <stop offset="1" stop-color="#5a2a0d"/>
+    </linearGradient>
+  </defs>
+  <ellipse cx="33" cy="38" rx="29" ry="22" fill="#8a5a2e"/>
+  <ellipse cx="33" cy="36" rx="29" ry="22" fill="url(#wood)"/>
+  <ellipse cx="33" cy="36" rx="24" ry="18" fill="none" stroke="#a9733f" stroke-width="1"/>
+  <ellipse cx="31" cy="38" rx="21" ry="15" fill="#f5ead2"/>
+  <g fill="#9b7a55"><circle cx="18" cy="42" r=".7"/><circle cx="26" cy="47" r=".7"/><circle cx="38" cy="48" r=".7"/><circle cx="44" cy="44" r=".7"/></g>
+  <!-- ソーセージ4本 -->
+  <g stroke="#4a210a" stroke-width=".8">
+    <rect x="9" y="30" width="26" height="9" rx="4.5" fill="url(#wurst)" transform="rotate(28 22 34.5)"/>
+    <rect x="16" y="26" width="26" height="9" rx="4.5" fill="url(#wurst)" transform="rotate(32 29 30.5)"/>
+    <rect x="24" y="22" width="26" height="9" rx="4.5" fill="url(#wurst)" transform="rotate(34 37 26.5)"/>
+    <rect x="32" y="19" width="26" height="9" rx="4.5" fill="url(#wurst)" transform="rotate(36 45 23.5)"/>
+  </g>
+  <!-- 照りと焼き目 -->
+  <g stroke="#ffd9a8" stroke-opacity=".55" stroke-width="1.2" stroke-linecap="round" fill="none">
+    <path d="M13 31 l14 7"/><path d="M20 27 l14 7.5"/><path d="M28 23 l14 8"/><path d="M36 20 l14 8.5"/>
+  </g>
+  <g stroke="#3a1606" stroke-opacity=".6" stroke-width="1" stroke-linecap="round">
+    <path d="M17 35 l2 -3"/><path d="M23 38 l2 -3"/><path d="M25 31 l2 -3"/><path d="M31 34 l2 -3"/>
+    <path d="M33 27 l2 -3"/><path d="M39 30 l2 -3"/><path d="M41 24 l2 -3"/><path d="M47 27 l2 -3"/>
+  </g>
+  <!-- ケチャップ -->
+  <ellipse cx="10" cy="14" rx="8" ry="3" fill="#ddd"/>
+  <path d="M2 10 h16 l-1.5 5 a6.5 3 0 0 1 -13 0 z" fill="#f4f4f4" stroke="#cfcfcf" stroke-width=".6"/>
+  <ellipse cx="10" cy="10" rx="8" ry="3" fill="#fafafa"/>
+  <ellipse cx="10" cy="10.3" rx="6.2" ry="2.2" fill="#c8241b"/>
+  <!-- フォーク -->
+  <g stroke="#9aa1a8" stroke-width="1.6" stroke-linecap="round">
+    <path d="M52 46 L62 58"/>
+    <path d="M50.5 47.5 l-3 -4"/><path d="M52 46 l-3 -4"/><path d="M53.5 44.5 l-3 -4"/>
+  </g>
+</svg>
