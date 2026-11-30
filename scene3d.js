@@ -363,13 +363,16 @@
   function foodTextures() {
     if (FT) return FT;
     FT = {
-      beer: canvasTex(64, 256, (g, w, h) => {
-        const gr = g.createLinearGradient(0, 0, 0, h);
-        gr.addColorStop(0, '#ffd45a'); gr.addColorStop(0.5, '#f2a516'); gr.addColorStop(1, '#b86a08');
-        g.fillStyle = gr; g.fillRect(0, 0, w, h);
-        for (let i = 0; i < 160; i++) { // 炭酸の泡
-          g.fillStyle = `rgba(255,250,220,${0.25 + Math.random() * 0.5})`;
-          g.beginPath(); g.arc(Math.random() * w, Math.random() * h, 0.6 + Math.random() * 1.3, 0, Math.PI * 2); g.fill();
+      beer: canvasTex(128, 256, (g, w, h) => {
+        // 琥珀色＋立ちのぼる炭酸の泡の筋（縦方向に流してアニメーション）
+        g.fillStyle = '#eea01c'; g.fillRect(0, 0, w, h);
+        for (let i = 0; i < 40; i++) { g.fillStyle = `rgba(${200 + Math.random() * 55},${120 + Math.random() * 50},20,.25)`; g.fillRect(Math.random() * w, 0, 2 + Math.random() * 6, h); }
+        for (let k = 0; k < 14; k++) {
+          const x = Math.random() * w;
+          for (let y = 0; y < h; y += 6 + Math.random() * 10) {
+            g.fillStyle = `rgba(255,248,215,${0.35 + Math.random() * 0.45})`;
+            g.beginPath(); g.arc(x + (Math.random() - 0.5) * 2, y, 0.7 + Math.random() * 1.2, 0, Math.PI * 2); g.fill();
+          }
         }
       }),
       glass: canvasTex(128, 128, (g, w, h) => { // マースクルーグの丸いくぼみ模様
@@ -415,48 +418,88 @@
     };
     return FT;
   }
-  const glassMat = () => { if (!M_.glass2) M_.glass2 = new THREE.MeshStandardMaterial({ color: 0xffffff, transparent: true, opacity: 0.38, roughness: 0.05, metalness: 0.2, envMap: ENV, envMapIntensity: 1, depthWrite: false }); return M_.glass2; };
-  function makeMug(scale = 1) {
+  // ---------- マースクルーグ（1リットルジョッキ） ----------
+  let MUG = null;
+  function mugMaterials() {
+    if (MUG) return MUG;
     const T = foodTextures();
+    // ガラスの丸いくぼみ模様（凹凸）＋細かな水滴
+    const dimple = canvasTex(256, 256, (g, w, h) => {
+      g.fillStyle = '#808080'; g.fillRect(0, 0, w, h);
+      for (let y = 0; y < 4; y++) for (let x = 0; x < 6; x++) {
+        const cx = x * (w / 6) + (y % 2 ? w / 12 : 0) + w / 12, cy = y * (h / 4) + h / 8;
+        const rg = g.createRadialGradient(cx, cy, 2, cx, cy, w / 13);
+        rg.addColorStop(0, '#303030'); rg.addColorStop(0.8, '#9a9a9a'); rg.addColorStop(1, '#c8c8c8');
+        g.fillStyle = rg; g.beginPath(); g.ellipse(cx, cy, w / 13, h / 9, 0, 0, Math.PI * 2); g.fill();
+      }
+      for (let i = 0; i < 220; i++) { g.fillStyle = '#e8e8e8'; g.beginPath(); g.arc(Math.random() * w, Math.random() * h, 0.8 + Math.random() * 1.4, 0, Math.PI * 2); g.fill(); }
+    });
+    dimple.wrapS = dimple.wrapT = THREE.RepeatWrapping; dimple.repeat.set(2, 1);
+    T.beer.wrapS = T.beer.wrapT = THREE.RepeatWrapping; T.beer.repeat.set(1, 1.6);
+    MUG = {
+      glass: new THREE.MeshPhysicalMaterial({ color: 0xf2faf4, transparent: true, opacity: 0.3, roughness: 0.04, metalness: 0, clearcoat: 1, clearcoatRoughness: 0.05, bumpMap: dimple, bumpScale: 0.025, envMap: ENV, envMapIntensity: 1.5, depthWrite: false }),
+      lip: new THREE.MeshPhysicalMaterial({ color: 0xffffff, transparent: true, opacity: 0.55, roughness: 0.03, clearcoat: 1, envMap: ENV, envMapIntensity: 1.6, depthWrite: false }),
+      base: new THREE.MeshPhysicalMaterial({ color: 0xd8efe0, transparent: true, opacity: 0.6, roughness: 0.05, clearcoat: 1, envMap: ENV, envMapIntensity: 1.2 }),
+      beer: new THREE.MeshPhysicalMaterial({ map: T.beer, roughness: 0.18, clearcoat: 0.6, emissive: 0x7a4200, emissiveIntensity: 0.45, envMap: ENV, envMapIntensity: 0.5 }),
+      foam: new THREE.MeshStandardMaterial({ color: 0xfffaea, roughness: 0.92 }),
+      film: new THREE.MeshStandardMaterial({ color: 0xfff6dc, transparent: true, opacity: 0.55, roughness: 0.9, side: THREE.DoubleSide, depthWrite: false }),
+      dregs: new THREE.MeshStandardMaterial({ color: 0xe3a63a, transparent: true, opacity: 0.85 }),
+    };
+    return MUG;
+  }
+  const glassMat = () => mugMaterials().glass;
+  function makeMug(scale = 1) {
+    const Mt = mugMaterials();
     const g = new THREE.Group();
-    if (!M_.glass) {
-      M_.glass = new THREE.MeshStandardMaterial({ map: T.glass, color: 0xffffff, transparent: true, opacity: 0.55, roughness: 0.05, metalness: 0.3, envMap: ENV, envMapIntensity: 1.2, depthWrite: false });
-      M_.beer = new THREE.MeshStandardMaterial({ map: T.beer, roughness: 0.15, metalness: 0.1, emissive: 0x6a3a00, emissiveIntensity: 0.35, envMap: ENV, envMapIntensity: 0.6 });
-      M_.foam = new THREE.MeshStandardMaterial({ color: 0xfffbea, roughness: 0.95 });
-    }
-    const glass = mesh(geo('mugglass', () => new THREE.CylinderGeometry(0.24, 0.22, 0.7, 20, 1, true)), M_.glass, false);
-    glass.position.y = 0.35; glass.renderOrder = 2; g.add(glass);
-    const bottom = mesh(geo('mugbottom', () => new THREE.CylinderGeometry(0.235, 0.235, 0.08, 20)), glassMat(), false);
-    bottom.position.y = 0.04; g.add(bottom);
-    const beer = mesh(geo('mugbeer', () => new THREE.CylinderGeometry(0.21, 0.2, 1, 20)), M_.beer, false);
+    const H = 0.74, R = 0.25;
+    const glass = mesh(geo('mug2glass', () => new THREE.CylinderGeometry(R, R * 0.97, H, 28, 1, true)), Mt.glass, false);
+    glass.position.y = H / 2; glass.renderOrder = 2; g.add(glass);
+    const lip = mesh(geo('mug2lip', () => new THREE.TorusGeometry(R - 0.012, 0.018, 8, 28)), Mt.lip, false);
+    lip.rotation.x = Math.PI / 2; lip.position.y = H; g.add(lip);
+    const base = mesh(geo('mug2base', () => new THREE.CylinderGeometry(R * 0.97, R * 0.97, 0.11, 28)), Mt.base, false);
+    base.position.y = 0.055; g.add(base);
+    const beer = mesh(geo('mug2beer', () => new THREE.CylinderGeometry(R - 0.03, R * 0.97 - 0.03, 1, 24)), Mt.beer, false);
     g.add(beer);
-    // クリーミーな泡（縁から少し盛り上がる）
+    // クリーミーな泡：縁から盛り上がり、もこもこ
     const foam = new THREE.Group();
-    const fBase = mesh(geo('foambase', () => new THREE.CylinderGeometry(0.225, 0.215, 0.1, 20)), M_.foam, false); foam.add(fBase);
-    const fDome = mesh(geo('foamdome', () => new THREE.SphereGeometry(0.225, 20, 10, 0, Math.PI * 2, 0, Math.PI / 2)), M_.foam, false);
-    fDome.scale.y = 0.45; fDome.position.y = 0.05; foam.add(fDome);
+    const fb = mesh(geo('mug2foamb', () => new THREE.CylinderGeometry(R - 0.02, R - 0.025, 0.1, 24)), Mt.foam, false); foam.add(fb);
+    const fd = mesh(geo('mug2foamd', () => new THREE.SphereGeometry(R - 0.02, 24, 10, 0, Math.PI * 2, 0, Math.PI / 2)), Mt.foam, false);
+    fd.scale.y = 0.42; fd.position.y = 0.05; foam.add(fd);
+    for (let i = 0; i < 5; i++) {
+      const a = (i / 5) * Math.PI * 2 + 0.4;
+      const b = mesh(geo('mug2bump', () => new THREE.SphereGeometry(0.07, 10, 8)), Mt.foam, false);
+      b.scale.set(1, 0.7, 1); b.position.set(Math.cos(a) * (R - 0.07), 0.07, Math.sin(a) * (R - 0.07)); foam.add(b);
+    }
+    // なみなみの時だけ、縁から少し垂れる泡
+    const drip = mesh(geo('mug2drip', () => new THREE.CapsuleGeometry(0.03, 0.09, 4, 8)), Mt.foam, false);
+    drip.position.set(-R * 0.72, -0.05, R * 0.72); foam.add(drip);
     g.add(foam);
-    const handle = mesh(geo('mughandle', () => new THREE.TorusGeometry(0.16, 0.045, 10, 16, Math.PI)), glassMat(), false);
-    handle.rotation.z = -Math.PI / 2; handle.position.set(0.24, 0.36, 0); g.add(handle);
+    // 太いD字型の取っ手
+    const handle = mesh(geo('mug2handle', () => new THREE.TorusGeometry(0.19, 0.055, 12, 20, Math.PI)), Mt.glass, false);
+    handle.rotation.z = -Math.PI / 2; handle.position.set(R + 0.01, H * 0.5, 0); g.add(handle);
     g.scale.setScalar(scale);
     g.userData.setLevel = (l) => {
       l = Math.max(0, Math.min(1, l));
-      const hgt = 0.56 * l;
+      const hgt = (H - 0.2) * l;
       beer.visible = l > 0.01; foam.visible = l > 0.01;
-      beer.scale.y = Math.max(0.001, hgt); beer.position.y = 0.08 + hgt / 2;
-      foam.position.y = 0.08 + hgt + 0.04;
-      foam.scale.y = l > 0.9 ? 1 : 0.6;
+      beer.scale.y = Math.max(0.001, hgt); beer.position.y = 0.11 + hgt / 2;
+      foam.position.y = 0.11 + hgt + 0.04;
+      foam.scale.y = l > 0.9 ? 1 : 0.55;
+      drip.visible = l > 0.95;
     };
     g.userData.setLevel(1);
     return g;
   }
   function makeEmptyMug() {
+    const Mt = mugMaterials();
     const m = makeMug(); m.userData.setLevel(0);
-    // 飲み残しの泡の跡
-    const film = mesh(geo('mugfilm', () => new THREE.CylinderGeometry(0.225, 0.225, 0.04, 20, 1, true)), mat('#fff6dc', { transparent: true, opacity: 0.7 }), false);
-    film.position.y = 0.5; m.add(film);
-    const dregs = mesh(geo('mugdregs', () => new THREE.CylinderGeometry(0.21, 0.21, 0.03, 20)), mat('#e3a63a', { transparent: true, opacity: 0.8 }), false);
-    dregs.position.y = 0.1; m.add(dregs);
+    // 飲み干した後：内側に泡の跡が輪になって残り、底に少しだけビール
+    [0.62, 0.5, 0.38].forEach((y) => {
+      const ring = mesh(geo('mug2film', () => new THREE.CylinderGeometry(0.235, 0.235, 0.025, 24, 1, true)), Mt.film, false);
+      ring.position.y = y; m.add(ring);
+    });
+    const dregs = mesh(geo('mug2dregs', () => new THREE.CylinderGeometry(0.215, 0.215, 0.03, 24)), Mt.dregs, false);
+    dregs.position.y = 0.125; m.add(dregs);
     return m;
   }
   // 細長いソーセージ：ほぼ一定の太さで、両端だけ丸く閉じる。ゆるく反らせる
@@ -970,7 +1013,12 @@
   function endFrame() {
     peopleViews.forEach((r, ent) => { if (!r.userData.seen) { scene.remove(r); peopleViews.delete(ent); } });
   }
-  function render() { renderer.render(scene, camera); }
+  let lastT = 0;
+  function render() {
+    // ビールの泡（炭酸）が下から立ちのぼる
+    if (FT && FT.beer) { const now = performance.now() / 1000; FT.beer.offset.y -= Math.min(0.05, now - lastT) * 0.35; lastT = now; }
+    renderer.render(scene, camera);
+  }
   function project(xpx, ypx, h) {
     const v = new THREE.Vector3(xpx * K, h, ypx * K).project(camera);
     return { x: (v.x + 1) / 2 * canvas.clientWidth, y: (1 - v.y) / 2 * canvas.clientHeight, visible: v.z < 1 };
