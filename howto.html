@@ -204,22 +204,12 @@
 <script src="i18n.js"></script>
 <script src="ads.js"></script>
 <script>
-  // アプリ（Android）のとき：遊び方画面の下にバナー、ゲームに戻るときは全画面広告。戻るボタンでもゲームに戻る
+  // アプリ（Android）のとき：遊び方画面の下にバナー（全画面広告は出さない）。戻るボタンでゲームに戻る
   (function () {
     var Ads = window.Ads;
-    if (!Ads || !Ads.available) return;
-    Ads.setBanner(true);
-    var going = false;
-    function backToGame(href) {
-      if (going) return;
-      going = true;
-      Ads.showInterstitial(3000).then(function () { location.href = href || 'index.html'; });
-    }
-    document.querySelectorAll('a.back').forEach(function (a) {
-      a.addEventListener('click', function (e) { e.preventDefault(); backToGame(a.getAttribute('href')); });
-    });
+    if (Ads && Ads.available) Ads.setBanner(true);
     var App = window.Capacitor && window.Capacitor.Plugins && window.Capacitor.Plugins.App;
-    if (App) App.addListener('backButton', function () { backToGame('index.html'); });
+    if (App) App.addListener('backButton', function () { location.href = 'index.html'; });
   })();
 </script>
 </body>

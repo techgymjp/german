@@ -894,26 +894,32 @@
     clearDishes(tb); // 会計のついでにテーブルを片付ける
   }
 
-  // ===== 全画面広告（アプリのみ）：開店・もう一度・タイトルへ・一時停止からの再開のたびに出す =====
+  // ===== 全画面広告（アプリのみ） =====
+  // AdMob のポリシー（広告がコンテンツより多い）に配慮し、3分の営業を終えたあと（結果画面の「もう一度」「タイトルへ」）だけに出す。
+  // 開店・一時停止からの再開・一時停止からタイトルへ・遊び方から戻るときは出さない。さらに前回から INTERSTITIAL_GAP 秒はあける
+  const INTERSTITIAL_GAP = 180;
   let adBusy = false;
-  async function withInterstitial(next) {
+  let lastInterstitial = -Infinity;
+  async function withInterstitial(next, afterShift) {
     if (adBusy) return;
-    if (ADS.available) {
+    const now = performance.now() / 1000;
+    if (afterShift && ADS.available && now - lastInterstitial >= INTERSTITIAL_GAP) {
       adBusy = true; updatePauseMenu(); updateBanner();
       await ADS.showInterstitial(3000);
       adBusy = false;
+      lastInterstitial = performance.now() / 1000;
     }
     next();
   }
   let preparing = false;
-  function startFromButton() {
+  function startFromButton(afterShift) {
     preparing = true; updateBanner();
     Sound.prepare(); // 押した瞬間に音の準備（ブラウザの制限で、操作の中でないと音が出せないため）
     const btn = $('ov-start') || $('ov-retry');
     if (btn) { btn.disabled = true; btn.textContent = t('preparing'); }
-    withInterstitial(prepareAndStart);
+    withInterstitial(prepareAndStart, afterShift === true);
   }
-  function backToTitle() {
+  function backToTitle(afterShift) {
     withInterstitial(() => {
       closeRescue();
       S.running = false; S.paused = false; S.closingT = 0;
@@ -922,7 +928,7 @@
       $('btn-pause').textContent = '⏸';
       updatePauseMenu();
       showTitle();
-    });
+    }, afterShift === true);
   }
 
   // ===== リワード広告のチート：食い逃げを呼び止める（アプリのみ・1営業3回まで） =====
@@ -1194,8 +1200,8 @@
       <button class="secondary" id="ov-title">🏠 ${t('toTitle')}</button>
     </div>`, () => showResult(r));
     mountOverlaySwitch();
-    $('ov-retry').onclick = startFromButton;
-    $('ov-title').onclick = backToTitle;
+    $('ov-retry').onclick = () => startFromButton(true); // 営業を終えたあと：全画面広告を出してよい場面
+    $('ov-title').onclick = () => backToTitle(true);
     // シェア：アプリは Android の共有メニュー、Web はスマホの共有メニューか文面のコピー
     const url = SHARE_URL;
     const text = t('shareText', { d: fmtDay(r.dayKey), g: r.guests, s: r.sales }) + (r.rescued ? t('shareRescued', { n: r.rescued }) : '');
@@ -1248,7 +1254,7 @@
       <p class="legal">${window.APP_VERSION && window.APP_VERSION !== 'dev' ? `<span>${window.APP_VERSION}</span> ・ ` : ''}<a href="${t('privacyUrl')}" target="_blank" rel="noopener">${t('privacy')}</a>${ADS.privacyOptionsRequired ? ` ・ <a href="#" id="ov-adset">${t('adSettings')}</a>` : ''}</p>
     </div>`, showTitle);
     mountOverlaySwitch();
-    $('ov-start').onclick = startFromButton;
+    $('ov-start').onclick = () => startFromButton(false);
     if ($('ov-adset')) $('ov-adset').onclick = (e) => { e.preventDefault(); ADS.showPrivacyOptions(); };
     if (!has3D) $('ov-start').disabled = true;
   }
@@ -1473,14 +1479,11 @@
     updatePauseMenu();
   }
   function resumeGame() {
-    if (!S.running || !S.paused || S.adPause) return;
-    withInterstitial(() => {
-      if (!S.running) return;
-      S.paused = false;
-      $('btn-pause').textContent = '⏸';
-      BGM.start();
-      updatePauseMenu();
-    });
+    if (!S.running || !S.paused || S.adPause || adBusy) return;
+    S.paused = false;
+    $('btn-pause').textContent = '⏸';
+    BGM.start();
+    updatePauseMenu();
   }
   function togglePause() { if (S.paused) resumeGame(); else pauseGame(); }
   function updatePauseMenu() {
@@ -1489,7 +1492,7 @@
   }
   $('btn-pause').onclick = togglePause;
   $('pause-resume').onclick = resumeGame;
-  $('pause-title').onclick = backToTitle;
+  $('pause-title').onclick = () => backToTitle(false);
   // Android の戻るボタン：プレイ中は一時停止（一時停止中なら再開）、タイトル・結果画面ではアプリを閉じる
   if (plugin('App')) {
     plugin('App').addListener('backButton', () => {
@@ -1499,11 +1502,11 @@
       else pauseGame();
     });
   }
-  // バナー広告：タイトル・結果・一時停止の画面だけ（プレイ中・閉店の演出中は出さない）
+  // バナー広告：タイトル・結果の画面だけ（中身の少ない一時停止メニュー・プレイ中・閉店の演出中は出さない）
   function updateBanner() {
     if (adBusy || preparing) { ADS.setBanner(false); return; } // 全画面広告の前後と開店準備中はバナーを出さない（ちらつき防止）
     const overlayOpen = $('overlay').classList.contains('show');
-    ADS.setBanner(overlayOpen || (S.running && S.paused && !S.adPause));
+    ADS.setBanner(overlayOpen);
   }
   ADS.initDone.then(() => { if (overlayView === showTitle) showTitle(); }); // 「広告の設定」が必要な地域ならタイトルに出す
   $('btn-sound').onclick = () => {
