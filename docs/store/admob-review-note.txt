@@ -1,0 +1,24 @@
+【AdMob ポリシーセンター 審査リクエスト用ノート】
+（ポリシー：パブリッシャーのコンテンツよりも広告や有料の宣伝用素材の方が多い）
+
+■ 日本語
+アプリ「オクトーバーフェスト」（jp.techgym.german）について、ご指摘を受けて広告の表示を見直し、修正版を Google Play で公開しました。
+
+主な修正内容：
+1. 全画面広告（インタースティシャル）は、3分間のゲーム（営業）を最後まで遊び終えた後、結果画面から次へ進むときだけに限定しました。前回の表示から最低3分の間隔をあけます。
+2. ゲーム開始時、一時停止からの再開時、一時停止メニューからタイトルへ戻る時、遊び方ページから戻る時の全画面広告をすべて廃止しました。
+3. コンテンツの少ない一時停止メニューではバナー広告を表示しないようにしました。バナーはタイトル・遊び方・結果画面の下部に1枠のみで、ゲームプレイ中は一切表示しません。
+4. リワード広告はユーザーが自分で選んだ場合（食い逃げの取り戻し）のみ表示します。
+
+これにより、アプリの主要コンテンツ（3D のゲームプレイ）が広告よりも明確に多くなるよう改善しました。再審査をお願いいたします。
+
+■ English
+We have revised the ad placements in "Oktoberfest" (jp.techgym.german) and published the updated version on Google Play.
+
+Changes:
+1. Interstitial ads are now shown only after the player finishes a full 3-minute game, when leaving the result screen, with a minimum interval of 3 minutes between interstitials.
+2. Removed all interstitials at game start, when resuming from pause, when returning to the title from the pause menu, and when leaving the How to Play page.
+3. No banner ad is shown on the pause menu. A single banner appears only at the bottom of the title, How to Play and result screens, and never during gameplay.
+4. Rewarded ads are shown only when the user explicitly chooses to watch one (to recover a dine-and-dash bill).
+
+The app's main content (3D gameplay) now clearly outweighs ad content. We kindly request a re-review.
