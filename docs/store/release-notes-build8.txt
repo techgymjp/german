@@ -1,0 +1,18 @@
+<ja-JP>
+広告の表示を減らして、もっと遊びやすくしました。
+・全画面広告は、3分の営業を最後まで終えたあとだけに
+・開店時や一時停止からの再開では広告が出なくなりました
+・一時停止メニューのバナー広告をなくしました
+</ja-JP>
+<en-US>
+Fewer ads, smoother play.
+- Full-screen ads now appear only after you finish a 3-minute shift
+- No more ads when opening the pub or resuming from pause
+- Removed the banner ad from the pause menu
+</en-US>
+<de-DE>
+Weniger Werbung, mehr Spielspaß.
+- Vollbildwerbung erscheint nur noch nach einer vollen 3-Minuten-Schicht
+- Keine Werbung mehr beim Öffnen der Stube oder beim Fortsetzen nach der Pause
+- Kein Werbebanner mehr im Pausenmenü
+</de-DE>
