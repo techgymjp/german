@@ -1,0 +1,468 @@
+{
+ "_note": "Feature graphic titles: ja-JP/en-US/de-DE are the names in docs/store/listing.md. The other titles are provisional translations, because the titles registered on Google Play could not be read from this session. Replace them with the registered titles and rerun docs/store/i18n/make-images.js.",
+ "ja-JP": {
+  "shots": "ja",
+  "title": "オクトーバーフェスト ビアホール接客ゲーム",
+  "sub": "ビールとソーセージを運べ！",
+  "cap": [
+   [
+    "ドイツのビアホールで",
+    "3分間の接客ラッシュ！"
+   ],
+   [
+    "ビールは8杯まとめて",
+    "テーブルへ運べ！"
+   ],
+   [
+    "ソーセージとジャーマンポテト",
+    "流行りを読んで出そう"
+   ],
+   [
+    "素早い会計でチップアップ！",
+    "食い逃げにご用心"
+   ],
+   [
+    "うまく回せば",
+    "行列のできる人気店に！"
+   ],
+   [
+    "日替わり営業で",
+    "ベストスコアに挑戦！"
+   ]
+  ]
+ },
+ "en-US": {
+  "shots": "en",
+  "title": "Oktoberfest: Beer Hall Rush",
+  "sub": "Serve beer & sausages!",
+  "cap": [
+   [
+    "A 3-minute rush in a",
+    "German beer hall!"
+   ],
+   [
+    "Carry 8 beers at once",
+    "to thirsty guests!"
+   ],
+   [
+    "Sausages or German potatoes?",
+    "Serve what is in demand"
+   ],
+   [
+    "Quick bills, bigger tips!",
+    "Watch out for dine & dash"
+   ],
+   [
+    "Serve well and",
+    "the queue keeps growing!"
+   ],
+   [
+    "New guests every day –",
+    "beat your best score!"
+   ]
+  ]
+ },
+ "de-DE": {
+  "shots": "de",
+  "title": "Oktoberfest: Bierstuben-Rausch",
+  "sub": "Bier und Würstl servieren!",
+  "cap": [
+   [
+    "3 Minuten Ansturm",
+    "in der bayerischen Bierstube!"
+   ],
+   [
+    "8 Maß auf einmal",
+    "zu den durstigen Gästen!"
+   ],
+   [
+    "Würstl oder Bratkartoffeln?",
+    "Erkenne, was gefragt ist"
+   ],
+   [
+    "Schnell kassieren, mehr Trinkgeld!",
+    "Vorsicht vor Zechprellern"
+   ],
+   [
+    "Gut bedient –",
+    "die Schlange wächst!"
+   ],
+   [
+    "Jeden Tag neue Gäste –",
+    "knack deinen Rekord!"
+   ]
+  ]
+ },
+ "es-419": {
+  "shots": "en",
+  "title": "Oktoberfest: Cervecería Rush",
+  "sub": "¡Sirve cerveza y salchichas!",
+  "cap": [
+   [
+    "¡3 minutos a toda prisa",
+    "en una cervecería alemana!"
+   ],
+   [
+    "Lleva 8 cervezas a la vez",
+    "a los clientes sedientos"
+   ],
+   [
+    "¿Salchichas o papas alemanas?",
+    "Sirve lo que está de moda"
+   ],
+   [
+    "¡Cobra rápido y",
+    "gana más propinas!"
+   ],
+   [
+    "Atiende bien y",
+    "¡la fila no para de crecer!"
+   ],
+   [
+    "Clientes nuevos cada día:",
+    "¡supera tu récord!"
+   ]
+  ]
+ },
+ "pt-BR": {
+  "shots": "en",
+  "title": "Oktoberfest: Cervejaria Rush",
+  "sub": "Sirva cerveja e salsichas!",
+  "cap": [
+   [
+    "3 minutos de correria",
+    "numa cervejaria alemã!"
+   ],
+   [
+    "Leve 8 cervejas de uma vez",
+    "aos clientes com sede"
+   ],
+   [
+    "Salsichas ou batatas alemãs?",
+    "Sirva o que está em alta"
+   ],
+   [
+    "Conta rápida,",
+    "gorjeta maior!"
+   ],
+   [
+    "Atenda bem e",
+    "a fila só cresce!"
+   ],
+   [
+    "Clientes novos todo dia:",
+    "bata seu recorde!"
+   ]
+  ]
+ },
+ "fr-FR": {
+  "shots": "en",
+  "title": "Oktoberfest : Rush à la brasserie",
+  "sub": "Servez bières et saucisses !",
+  "cap": [
+   [
+    "3 minutes de rush",
+    "dans une brasserie allemande !"
+   ],
+   [
+    "Portez 8 bières d'un coup",
+    "aux clients assoiffés"
+   ],
+   [
+    "Saucisses ou pommes de terre ?",
+    "Servez ce qui a la cote"
+   ],
+   [
+    "Encaissez vite et",
+    "gagnez plus de pourboires !"
+   ],
+   [
+    "Servez bien et",
+    "la file d'attente s'allonge !"
+   ],
+   [
+    "Nouveaux clients chaque jour :",
+    "battez votre record !"
+   ]
+  ]
+ },
+ "it-IT": {
+  "shots": "en",
+  "title": "Oktoberfest: Birreria Rush",
+  "sub": "Servi birra e salsicce!",
+  "cap": [
+   [
+    "3 minuti di corsa",
+    "in una birreria tedesca!"
+   ],
+   [
+    "Porta 8 birre alla volta",
+    "ai clienti assetati"
+   ],
+   [
+    "Salsicce o patate alla tedesca?",
+    "Servi quello che va di moda"
+   ],
+   [
+    "Conto veloce,",
+    "mance più ricche!"
+   ],
+   [
+    "Servi bene e",
+    "la fila continua a crescere!"
+   ],
+   [
+    "Clienti nuovi ogni giorno:",
+    "batti il tuo record!"
+   ]
+  ]
+ },
+ "ko-KR": {
+  "shots": "en",
+  "title": "옥토버페스트: 비어홀 러시",
+  "sub": "맥주와 소시지를 날라라!",
+  "cap": [
+   [
+    "독일 비어홀에서",
+    "3분간의 접객 러시!"
+   ],
+   [
+    "맥주 8잔을 한 번에",
+    "테이블로 날라라!"
+   ],
+   [
+    "소시지냐 저먼 포테이토냐?",
+    "유행을 읽고 내놓자"
+   ],
+   [
+    "빠른 계산으로 팁 업!",
+    "먹튀를 조심하세요"
+   ],
+   [
+    "가게를 잘 돌리면",
+    "줄 서는 인기 가게로!"
+   ],
+   [
+    "매일 바뀌는 손님들",
+    "최고 기록에 도전!"
+   ]
+  ]
+ },
+ "zh-TW": {
+  "shots": "en",
+  "title": "啤酒節：德國啤酒屋大作戰",
+  "sub": "快把啤酒和香腸送上桌！",
+  "cap": [
+   [
+    "在德國啤酒屋",
+    "展開3分鐘接客大作戰！"
+   ],
+   [
+    "一次端8杯啤酒",
+    "送到客人桌上！"
+   ],
+   [
+    "香腸還是德式馬鈴薯？",
+    "看準流行再上菜"
+   ],
+   [
+    "快速結帳，小費加倍！",
+    "小心吃霸王餐的客人"
+   ],
+   [
+    "生意做得好",
+    "就會大排長龍！"
+   ],
+   [
+    "每天客人都不同",
+    "挑戰最高紀錄！"
+   ]
+  ]
+ },
+ "id": {
+  "shots": "en",
+  "title": "Oktoberfest: Beer Hall Rush",
+  "sub": "Sajikan bir dan sosis!",
+  "cap": [
+   [
+    "3 menit super sibuk",
+    "di beer hall Jerman!"
+   ],
+   [
+    "Bawa 8 bir sekaligus",
+    "ke tamu yang haus"
+   ],
+   [
+    "Sosis atau kentang Jerman?",
+    "Sajikan yang sedang tren"
+   ],
+   [
+    "Bayar cepat, tip makin besar!",
+    "Awas tamu kabur tanpa bayar"
+   ],
+   [
+    "Layani dengan baik,",
+    "antrean terus bertambah!"
+   ],
+   [
+    "Tamu baru setiap hari:",
+    "pecahkan rekormu!"
+   ]
+  ]
+ },
+ "ru-RU": {
+  "shots": "en",
+  "title": "Октоберфест: пивной зал",
+  "sub": "Подавай пиво и колбаски!",
+  "cap": [
+   [
+    "3 минуты аврала",
+    "в немецкой пивной!"
+   ],
+   [
+    "Неси 8 кружек сразу",
+    "к жаждущим гостям"
+   ],
+   [
+    "Колбаски или картошка?",
+    "Подавай то, что в моде"
+   ],
+   [
+    "Быстрый расчёт —",
+    "больше чаевых!"
+   ],
+   [
+    "Обслуживай хорошо —",
+    "и очередь будет расти!"
+   ],
+   [
+    "Каждый день новые гости:",
+    "побей свой рекорд!"
+   ]
+  ]
+ },
+ "vi": {
+  "shots": "en",
+  "title": "Oktoberfest: Quán bia Đức",
+  "sub": "Phục vụ bia và xúc xích!",
+  "cap": [
+   [
+    "3 phút bận rộn",
+    "trong quán bia Đức!"
+   ],
+   [
+    "Bưng 8 ly bia một lúc",
+    "đến khách đang khát"
+   ],
+   [
+    "Xúc xích hay khoai tây Đức?",
+    "Hãy phục vụ món đang hot"
+   ],
+   [
+    "Tính tiền nhanh,",
+    "tiền boa nhiều hơn!"
+   ],
+   [
+    "Phục vụ tốt thì",
+    "hàng người chờ càng dài!"
+   ],
+   [
+    "Khách mới mỗi ngày:",
+    "phá kỷ lục của bạn!"
+   ]
+  ]
+ },
+ "tr-TR": {
+  "shots": "en",
+  "title": "Oktoberfest: Birahane Telaşı",
+  "sub": "Bira ve sosis servis et!",
+  "cap": [
+   [
+    "Bir Alman birahanesinde",
+    "3 dakikalık telaş!"
+   ],
+   [
+    "Tek seferde 8 bira",
+    "susamış misafirlere!"
+   ],
+   [
+    "Sosis mi, Alman patatesi mi?",
+    "Revaçta olanı servis et"
+   ],
+   [
+    "Hızlı hesap,",
+    "daha çok bahşiş!"
+   ],
+   [
+    "İyi hizmet ver,",
+    "kuyruk uzayıp gitsin!"
+   ],
+   [
+    "Her gün yeni misafirler:",
+    "rekorunu kır!"
+   ]
+  ]
+ },
+ "th": {
+  "shots": "en",
+  "title": "ออกโทเบอร์เฟสต์: โรงเบียร์ป่วน",
+  "sub": "เสิร์ฟเบียร์และไส้กรอก!",
+  "cap": [
+   [
+    "3 นาทีสุดวุ่น",
+    "ในโรงเบียร์เยอรมัน!"
+   ],
+   [
+    "ยกเบียร์ 8 แก้วในครั้งเดียว",
+    "ไปให้ลูกค้าที่กระหาย"
+   ],
+   [
+    "ไส้กรอกหรือมันฝรั่งเยอรมัน?",
+    "เสิร์ฟเมนูที่กำลังฮิต"
+   ],
+   [
+    "เก็บเงินไว ได้ทิปเยอะ!",
+    "ระวังลูกค้าชิ่งไม่จ่ายเงิน"
+   ],
+   [
+    "บริการดี",
+    "คิวยาวเหยียด!"
+   ],
+   [
+    "ลูกค้าใหม่ทุกวัน",
+    "ทำลายสถิติของคุณ!"
+   ]
+  ]
+ },
+ "ar": {
+  "shots": "en",
+  "title": "أكتوبرفست: قاعة البيرة",
+  "sub": "قدّم البيرة والنقانق!",
+  "cap": [
+   [
+    "3 دقائق من الزحام",
+    "في قاعة بيرة ألمانية!"
+   ],
+   [
+    "احمل 8 أكواب دفعة واحدة",
+    "إلى الزبائن العطشى"
+   ],
+   [
+    "نقانق أم بطاطس ألمانية؟",
+    "قدّم الطبق الرائج"
+   ],
+   [
+    "حساب سريع وبقشيش أكبر!",
+    "احذر من يهرب دون أن يدفع"
+   ],
+   [
+    "أحسِن الخدمة",
+    "وسيطول الطابور!"
+   ],
+   [
+    "زبائن جدد كل يوم",
+    "حطّم رقمك القياسي!"
+   ]
+  ]
+ }
+}
