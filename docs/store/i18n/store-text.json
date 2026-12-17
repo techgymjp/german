@@ -1,5 +1,5 @@
 {
- "_note": "Feature graphic titles: ja-JP/en-US/de-DE are the names in docs/store/listing.md. The other titles are provisional translations, because the titles registered on Google Play could not be read from this session. Replace them with the registered titles and rerun docs/store/i18n/make-images.js.",
+ "_note": "Feature graphic titles are the app names registered on Google Play (confirmed 2026-12-17). Keep them in sync with Play and rerun docs/store/i18n/make-images.js after changes.",
  "ja-JP": {
   "shots": "ja",
   "title": "オクトーバーフェスト ビアホール接客ゲーム",
@@ -95,7 +95,7 @@
  },
  "es-419": {
   "shots": "es",
-  "title": "Oktoberfest: Cervecería Rush",
+  "title": "Oktoberfest: Cervecería a tope",
   "sub": "¡Sirve cerveza y salchichas!",
   "cap": [
    [
@@ -126,7 +126,7 @@
  },
  "pt-BR": {
   "shots": "pt-BR",
-  "title": "Oktoberfest: Cervejaria Rush",
+  "title": "Oktoberfest: Correria no Bar",
   "sub": "Sirva cerveja e salsichas!",
   "cap": [
    [
@@ -157,7 +157,7 @@
  },
  "fr-FR": {
   "shots": "fr",
-  "title": "Oktoberfest : Rush à la brasserie",
+  "title": "Oktoberfest : coup de feu",
   "sub": "Servez bières et saucisses !",
   "cap": [
    [
@@ -188,7 +188,7 @@
  },
  "it-IT": {
   "shots": "it",
-  "title": "Oktoberfest: Birreria Rush",
+  "title": "Oktoberfest: birreria in corsa",
   "sub": "Servi birra e salsicce!",
   "cap": [
    [
@@ -219,7 +219,7 @@
  },
  "ko-KR": {
   "shots": "ko",
-  "title": "옥토버페스트: 비어홀 러시",
+  "title": "옥토버페스트: 비어홀 접객 게임",
   "sub": "맥주와 소시지를 날라라!",
   "cap": [
    [
@@ -250,7 +250,7 @@
  },
  "zh-TW": {
   "shots": "zh-TW",
-  "title": "啤酒節：德國啤酒屋大作戰",
+  "title": "啤酒節：啤酒屋接待大作戰",
   "sub": "快把啤酒和香腸送上桌！",
   "cap": [
    [
@@ -281,7 +281,7 @@
  },
  "id": {
   "shots": "id",
-  "title": "Oktoberfest: Beer Hall Rush",
+  "title": "Oktoberfest: Beer Hall Sibuk",
   "sub": "Sajikan bir dan sosis!",
   "cap": [
    [
@@ -343,7 +343,7 @@
  },
  "vi": {
   "shots": "vi",
-  "title": "Oktoberfest: Quán bia Đức",
+  "title": "Oktoberfest: Quán bia bận rộn",
   "sub": "Phục vụ bia và xúc xích!",
   "cap": [
    [
@@ -405,7 +405,7 @@
  },
  "th": {
   "shots": "th",
-  "title": "ออกโทเบอร์เฟสต์: โรงเบียร์ป่วน",
+  "title": "Oktoberfest: โรงเบียร์วุ่นวาย",
   "sub": "เสิร์ฟเบียร์และไส้กรอก!",
   "cap": [
    [
@@ -436,7 +436,7 @@
  },
  "ar": {
   "shots": "ar",
-  "title": "أكتوبرفست: قاعة البيرة",
+  "title": "أكتوبرفست: زحمة قاعة البيرة",
   "sub": "قدّم البيرة والنقانق!",
   "cap": [
    [

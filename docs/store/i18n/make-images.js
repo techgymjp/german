@@ -36,11 +36,11 @@ const feature = (loc, title, sub, icon, hall) => {
   .shade{position:absolute;inset:0;background:linear-gradient(${rtl ? 270 : 90}deg,rgba(74,13,22,.96) 0%,rgba(122,26,44,.9) 45%,rgba(122,26,44,.2) 70%,rgba(0,0,0,0) 85%)}
   .icon{position:absolute;${side}:44px;top:44px;width:150px;height:150px;border-radius:32px;box-shadow:0 8px 24px rgba(0,0,0,.45)}
   .txt{position:absolute;${side}:44px;top:214px;width:600px}
-  .t{color:#ffd45a;font-weight:900;line-height:1.15;text-shadow:0 4px 0 rgba(0,0,0,.4)}
+  .t{white-space:nowrap;color:#ffd45a;font-weight:900;line-height:1.15;text-shadow:0 4px 0 rgba(0,0,0,.4)}
   .s{margin-top:14px;color:#fff;font-weight:800;font-size:32px;line-height:1.3;text-shadow:0 3px 0 rgba(0,0,0,.4)}
   .band{position:absolute;left:0;right:0;bottom:0;height:16px;background:repeating-linear-gradient(45deg,#2a7fd4 0 16px,#fff 16px 32px)}`) +
   `<body><div class="bg"></div><div class="shade"></div><img class="icon" src="data:image/png;base64,${icon}">
-   <div class="txt"><div class="t">${title}</div><div class="s">${sub}</div></div><div class="band"></div></body></html>`;
+   <div class="txt"><div class="t">${/[:：]/.test(title) ? title.replace(/(\s?[:：])\s*/, '$1<br>') : title.replace(/\s+/, '<br>')}</div><div class="s">${sub}</div></div><div class="band"></div></body></html>`;
 };
 // 文字が枠に収まるよう、はみ出したらフォントを小さくする
 async function fit(p, sel, start, maxW, maxH) {
