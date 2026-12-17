@@ -13,7 +13,7 @@ fs.rmSync(out, { recursive: true, force: true });
 fs.mkdirSync(out);
 for (const item of [
   'index.html', 'howto.html', 'style.css',
-  'game.js', 'scene3d.js', 'i18n.js', 'ads.js',
+  'game.js', 'scene3d.js', 'i18n.js', 'ads.js', 'lang',
   'potato.svg', 'sausage.svg', 'vendor',
 ]) {
   const src = path.join(root, item);
@@ -30,7 +30,7 @@ if (APP) {
   // 取り除き忘れがあればビルドを止める
   const banned = [/play\.google\.com/i, /apps\.apple\.com/i, /web-only/, /window\.__game/, /x\.com\/intent/];
   const problems = [];
-  for (const name of fs.readdirSync(out)) {
+  for (const name of fs.readdirSync(out, { recursive: true })) {
     const file = path.join(out, name), re = strip[path.extname(name)];
     if (!re || !fs.statSync(file).isFile()) continue;
     const text = fs.readFileSync(file, 'utf8').replace(re, '');

@@ -63,7 +63,7 @@ async function fit(p, sel, start, maxW, maxH) {
     fs.mkdirSync(path.join(dir, 'phoneScreenshots'), { recursive: true });
     await p.setViewportSize({ width: 1080, height: 1920 });
     for (let i = 0; i < KEYS.length; i++) {
-      fs.writeFileSync(tmp, shot(loc, path.join(SRC, `${d.shots}-${KEYS[i]}.png`), d.cap[i]));
+      fs.writeFileSync(tmp, shot(loc, path.join(SRC, `${d.shots}-${KEYS[i]}.jpg`), d.cap[i]));
       await p.goto('file://' + tmp); await p.evaluate(() => document.fonts.ready);
       await fit(p, '.a', 62, 1000); await fit(p, '.b', 70, 1000);
       await p.screenshot({ path: path.join(dir, 'phoneScreenshots', `${i + 1}.png`) });

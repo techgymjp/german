@@ -1,0 +1,6 @@
+<?xml version='1.0' encoding='utf-8'?>
+<resources>
+    <!-- ホーム画面に出すアプリ名（ru の端末） -->
+    <string name="app_name">Октоберфест</string>
+    <string name="title_activity_main">Октоберфест</string>
+</resources>

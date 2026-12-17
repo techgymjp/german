@@ -94,7 +94,7 @@
   ]
  },
  "es-419": {
-  "shots": "en",
+  "shots": "es",
   "title": "Oktoberfest: Cervecería Rush",
   "sub": "¡Sirve cerveza y salchichas!",
   "cap": [
@@ -125,7 +125,7 @@
   ]
  },
  "pt-BR": {
-  "shots": "en",
+  "shots": "pt-BR",
   "title": "Oktoberfest: Cervejaria Rush",
   "sub": "Sirva cerveja e salsichas!",
   "cap": [
@@ -156,7 +156,7 @@
   ]
  },
  "fr-FR": {
-  "shots": "en",
+  "shots": "fr",
   "title": "Oktoberfest : Rush à la brasserie",
   "sub": "Servez bières et saucisses !",
   "cap": [
@@ -187,7 +187,7 @@
   ]
  },
  "it-IT": {
-  "shots": "en",
+  "shots": "it",
   "title": "Oktoberfest: Birreria Rush",
   "sub": "Servi birra e salsicce!",
   "cap": [
@@ -218,7 +218,7 @@
   ]
  },
  "ko-KR": {
-  "shots": "en",
+  "shots": "ko",
   "title": "옥토버페스트: 비어홀 러시",
   "sub": "맥주와 소시지를 날라라!",
   "cap": [
@@ -249,7 +249,7 @@
   ]
  },
  "zh-TW": {
-  "shots": "en",
+  "shots": "zh-TW",
   "title": "啤酒節：德國啤酒屋大作戰",
   "sub": "快把啤酒和香腸送上桌！",
   "cap": [
@@ -280,7 +280,7 @@
   ]
  },
  "id": {
-  "shots": "en",
+  "shots": "id",
   "title": "Oktoberfest: Beer Hall Rush",
   "sub": "Sajikan bir dan sosis!",
   "cap": [
@@ -311,7 +311,7 @@
   ]
  },
  "ru-RU": {
-  "shots": "en",
+  "shots": "ru",
   "title": "Октоберфест: пивной зал",
   "sub": "Подавай пиво и колбаски!",
   "cap": [
@@ -342,7 +342,7 @@
   ]
  },
  "vi": {
-  "shots": "en",
+  "shots": "vi",
   "title": "Oktoberfest: Quán bia Đức",
   "sub": "Phục vụ bia và xúc xích!",
   "cap": [
@@ -373,7 +373,7 @@
   ]
  },
  "tr-TR": {
-  "shots": "en",
+  "shots": "tr",
   "title": "Oktoberfest: Birahane Telaşı",
   "sub": "Bira ve sosis servis et!",
   "cap": [
@@ -404,7 +404,7 @@
   ]
  },
  "th": {
-  "shots": "en",
+  "shots": "th",
   "title": "ออกโทเบอร์เฟสต์: โรงเบียร์ป่วน",
   "sub": "เสิร์ฟเบียร์และไส้กรอก!",
   "cap": [
@@ -435,7 +435,7 @@
   ]
  },
  "ar": {
-  "shots": "en",
+  "shots": "ar",
   "title": "أكتوبرفست: قاعة البيرة",
   "sub": "قدّم البيرة والنقانق!",
   "cap": [

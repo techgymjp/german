@@ -65,7 +65,9 @@
 - `index.html` / `style.css` — 画面
 - `game.js` — ゲームの進行（バランス調整用の定数はファイル先頭）
 - `scene3d.js` — 3D描画（店内・テーブル・料理・人物）
-- `i18n.js` — 日本語・英語・ドイツ語の文言
+- `i18n.js` — 言語の選択（URL の `?lang=` → 前に選んだ言語 → 端末の言語 → 英語）と切り替え。アラビア語は右から左（dir="rtl"）
+- `lang/<言語>.js` — 15言語の文言と遊び方ページの本文（ja, en, es, pt-BR, de, fr, it, ko, zh-TW, id, ru, vi, tr, th, ar）
+- `docs/store/i18n/` — ストア画像（`fastlane/metadata/android/<locale>/images/`）を作るスクリプト・キャプション・元画像
 - `howto.html` — 遊び方ページ
 - `potato.svg` / `sausage.svg` — ボタン用アイコン
 - `vendor/three.min.js` — Three.js

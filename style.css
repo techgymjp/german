@@ -51,12 +51,13 @@ body.game-page { overscroll-behavior: none; height: 100dvh; overflow: hidden; }
   min-width: 36px; height: 34px; font-size: 15px; font-weight: bold; cursor: pointer; text-decoration: none;
   touch-action: manipulation;
 }
-.lang-switch { display: inline-flex; border: 1px solid #6b4a2e; border-radius: 8px; overflow: hidden; }
-.lang-switch button {
-  background: var(--panel2); color: var(--muted); border: 0; padding: 0 8px; height: 32px;
-  font-size: 12px; font-weight: bold; cursor: pointer; touch-action: manipulation;
-}
-.lang-switch button.on { background: var(--gold); color: #3a2414; }
+/* 言語の切り替え：「🌐 JA ▾」の見た目の上に透明なセレクトを重ねる（タップで15言語の一覧が開く） */
+.lang-switch { position: relative; display: inline-flex; align-items: center; border: 1px solid #6b4a2e; border-radius: 8px; overflow: hidden;
+  background: var(--panel2); color: var(--gold); height: 32px; font-size: 12px; font-weight: bold; }
+.lang-switch .face { padding: 0 8px; white-space: nowrap; pointer-events: none; }
+.lang-switch .face::before { content: '🌐 '; }
+.lang-switch .face::after { content: ' ▾'; font-size: 10px; opacity: .8; }
+.lang-switch select { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; cursor: pointer; font-size: 16px; border: 0; }
 
 /* ===== ゲーム画面 ===== */
 #stage { position: relative; width: 100%; aspect-ratio: var(--ar); margin: 0 auto; }
@@ -103,8 +104,8 @@ body.game-page { overscroll-behavior: none; height: 100dvh; overflow: hidden; }
   border-image: repeating-linear-gradient(45deg, #fff 0 12px, var(--blue) 12px 24px) 8;
 }
 .card .lang-switch { display: flex; width: max-content; margin: -6px 0 2px auto; border-color: #d8c19a; } /* タイトルの上の段に置いて重ならないように */
-.card .lang-switch button { background: #efe0c2; color: #6b4a2e; height: 28px; }
-.card .lang-switch button.on { background: var(--gold); color: #3a2414; }
+.card .lang-switch { background: #efe0c2; color: #6b4a2e; height: 30px; }
+[dir="rtl"] .card .lang-switch { margin: -6px auto 2px 0; }
 .card h2 { margin: 8px 0 6px; font-size: 26px; }
 
 .card p { margin: 6px 0; line-height: 1.6; }
@@ -146,7 +147,8 @@ body.game-page { overscroll-behavior: none; height: 100dvh; overflow: hidden; }
   .stat b { font-size: 15px; }
   .stat .lbl { display: none; }
   .icon-btn { min-width: 32px; height: 30px; font-size: 13px; }
-  .lang-switch button { height: 28px; padding: 0 6px; font-size: 11px; }
+  .lang-switch { height: 28px; font-size: 11px; }
+  .lang-switch .face { padding: 0 6px; }
   #actions { gap: 6px; margin-top: 8px; }
   .act { font-size: 11px; min-height: 76px; padding: 6px 2px; border-radius: 12px; }
   .act kbd, #hint { display: none; }
@@ -167,7 +169,7 @@ body.game-page { overscroll-behavior: none; height: 100dvh; overflow: hidden; }
   .stats { font-size: 12px; }
   .stat b { font-size: 14px; }
   .icon-btn { height: 28px; }
-  .lang-switch button { height: 26px; }
+  .lang-switch { height: 26px; }
   .game-page #stage { grid-column: 1; grid-row: 2; height: 100%; width: 100%; min-height: 0; aspect-ratio: auto; }
   #actions { grid-column: 2; grid-row: 2; grid-template-columns: 1fr; grid-auto-rows: 1fr; margin: 0; gap: 5px; }
   .act { min-height: 0; font-size: 10px; padding: 2px; }
@@ -192,7 +194,8 @@ body.game-page { overscroll-behavior: none; height: 100dvh; overflow: hidden; }
 .howto-page article { background: #fdf3df; color: #3a2414; border-radius: 14px; padding: 18px 20px; line-height: 1.75; }
 .howto-page article h2 { font-size: 19px; margin: 22px 0 8px; padding-bottom: 4px; border-bottom: 2px solid #e5cfa6; }
 .howto-page article h2:first-child { margin-top: 0; }
-.howto-page article ul, .howto-page article ol { padding-left: 22px; margin: 6px 0; }
+.howto-page article ul, .howto-page article ol { padding-inline-start: 22px; margin: 6px 0; }
+.howto-page .keys { margin: 10px 4px; font-size: 13px; color: var(--muted); }
 .howto-page .buttons { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 10px; margin: 10px 0; }
 .howto-page .buttons div { background: #f3e3c4; border-radius: 12px; padding: 10px 12px; font-size: 14px; line-height: 1.5; }
 .howto-page .buttons .ic { font-size: 30px; display: block; height: 38px; }

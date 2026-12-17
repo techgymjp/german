@@ -1177,7 +1177,12 @@
     } catch (_) { return { sales: 0, guests: 0, played: false }; }
   }
   function saveBest(b, day) { try { localStorage.setItem(bestKey(day), JSON.stringify(b)); } catch (_) { /* ignore */ } }
-  const fmtDay = (k) => { const [y, m, d] = k.split('-'); return I18N.lang === 'ja' ? `${+m}月${+d}日` : I18N.lang === 'de' ? `${+d}.${+m}.${y}` : `${y}-${m}-${d}`; };
+  // 日付は各言語の書き方で（数字は 0-9、暦は西暦）
+  const fmtDay = (k) => {
+    const [y, m, d] = k.split('-');
+    if (I18N.lang === 'ja') return `${+m}月${+d}日`;
+    try { return new Intl.DateTimeFormat(I18N.lang + '-u-nu-latn-ca-gregory', { year: 'numeric', month: 'numeric', day: 'numeric' }).format(new Date(+y, +m - 1, +d)); } catch (_) { return `${y}-${m}-${d}`; }
+  };
 
   function showResult(r) {
     const best = loadBest();
@@ -1259,10 +1264,7 @@
     if (!has3D) $('ov-start').disabled = true;
   }
   function mountOverlaySwitch() {
-    document.querySelectorAll('#overlay .lang-switch').forEach((box) => {
-      box.innerHTML = I18N.LANGS.map((l) => `<button type="button" data-lang="${l}" class="${l === I18N.lang ? 'on' : ''}">${l.toUpperCase()}</button>`).join('');
-      box.querySelectorAll('button').forEach((b) => { b.onclick = () => I18N.set(b.dataset.lang); });
-    });
+    I18N.mountSwitch(document.getElementById('overlay'));
   }
   I18N.onChange(() => { if (overlayView) overlayView(); });
 
@@ -1376,7 +1378,9 @@
       const p = P(s.x, s.y, 4.4);
       octx.fillStyle = 'rgba(0,0,0,.75)'; roundRect(octx, p.x - 16 * k, p.y - 10 * k, 32 * k, 20 * k, 9 * k); octx.fill();
       octx.fillStyle = '#fff'; octx.font = `bold ${13 * k}px sans-serif`; octx.textAlign = 'center'; octx.textBaseline = 'middle';
+      octx.direction = 'ltr'; // アラビア語（右から左）でも「×3」の向きのまま
       octx.fillText(`×${s.count}`, p.x, p.y + 1);
+      octx.direction = 'inherit';
     }
     // 怒って帰るお客さんの頭上に💢
     for (const c of S.customers) {
@@ -1430,7 +1434,7 @@
       octx.fillStyle = `rgba(10,5,0,${Math.min(0.55, p * 1.6)})`; octx.fillRect(0, 0, w, h);
       const sc = Math.min(1, p * 4) * (1 + Math.sin(Math.min(1, p * 4) * Math.PI) * 0.15);
       octx.save(); octx.translate(w / 2, h * 0.45); octx.scale(sc, sc);
-      const msg = I18N.lang === 'de' ? '🔔 Feierabend!' : `🔔 ${t('closedBig')} Feierabend!`;
+      const msg = /feierabend/i.test(t('closedBig')) || I18N.lang === 'ar' ? `🔔 ${t('closedBig')}` : `🔔 ${t('closedBig')} Feierabend!`;
       const fs = Math.round(Math.min(w * 0.08, h * 0.12));
       octx.font = `900 ${fs}px sans-serif`; octx.textAlign = 'center'; octx.textBaseline = 'middle';
       const bw = octx.measureText(msg).width + fs;

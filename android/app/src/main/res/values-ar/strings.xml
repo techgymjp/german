@@ -1,0 +1,6 @@
+<?xml version='1.0' encoding='utf-8'?>
+<resources>
+    <!-- ホーム画面に出すアプリ名（ar の端末） -->
+    <string name="app_name">أكتوبرفست</string>
+    <string name="title_activity_main">أكتوبرفست</string>
+</resources>
