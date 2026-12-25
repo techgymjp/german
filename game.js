@@ -1161,7 +1161,8 @@
     updateHUD();
   }
   const CLOSING_TIME = 3.2;
-  const SHARE_URL = 'https://techgym.jp/column/claude-code-game-oktoberfest/'; // シェアで紹介するページ
+  const SHARE_URL = 'https://techgymjp.github.io/german/'; // シェアで紹介するページ（Web 版のゲーム。GitHub Pages）
+  const SHARE_TAG = '#techgym'; // シェアの文面に必ず付けるハッシュタグ（全言語）
 
   // ===== 画面 =====
   let overlayView = null; // 言語切替時に描き直す
@@ -1209,7 +1210,7 @@
     $('ov-title').onclick = () => backToTitle(true);
     // シェア：アプリは Android の共有メニュー、Web はスマホの共有メニューか文面のコピー
     const url = SHARE_URL;
-    const text = t('shareText', { d: fmtDay(r.dayKey), g: r.guests, s: r.sales }) + (r.rescued ? t('shareRescued', { n: r.rescued }) : '');
+    const text = t('shareText', { d: fmtDay(r.dayKey), g: r.guests, s: r.sales }) + (r.rescued ? t('shareRescued', { n: r.rescued }) : '') + ' ' + SHARE_TAG;
     // web-only:start
     const xa = $('ov-x');
     if (xa) xa.href = `https://x.com/intent/post?text=${encodeURIComponent(text + ' #OktoberfestGame')}&url=${encodeURIComponent(url)}`;
